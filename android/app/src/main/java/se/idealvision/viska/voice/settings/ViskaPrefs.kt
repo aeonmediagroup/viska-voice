@@ -74,10 +74,8 @@ class ViskaPrefs(context: Context) {
         private const val K_TIMINGS = "show_timings"
         private const val K_SILENCE = "silence_seconds"
 
-        val DEFAULT_SERVERS = listOf(
-            ServerConfig("5090", "wss://my-pc.tail1234.ts.net", true),
-            ServerConfig("Mac mini", "wss://my-mac.tail1234.ts.net", false),
-        )
+        /** Public builds ship with no servers; the user pairs with their own Viska host. */
+        val DEFAULT_SERVERS: List<ServerConfig> = emptyList()
 
         fun encodeServers(list: List<ServerConfig>): String = buildJsonArray {
             list.forEach {

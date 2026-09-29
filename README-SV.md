@@ -1,24 +1,75 @@
 # Viska Voice
 
-Diktering i FUTO Keyboard med KB-Whisper Large på RTX 5090 via Tailscale, med valfri intuitiv korrektur (DeepSeek V4.1 Flash via Ollama Cloud).
+Viska Voice är ett röstinmatningsverktyg (IME) för Android. Det spelar in ditt tal och skickar det
+över ditt privata Tailscale-nätverk till din egen dator som kör Viska Desktop i värdläge. Där
+transkriberas det (och språkgranskas om du vill) och skrivs in i det fält du står i.
 
-- `server/`: viska-remote, en FastAPI-tjänst som kör på GPU-datorn. Se `server/README-SV.md`.
-- `android/`: Viska Voice, ett röst-IME som FUTO:s mikrofonknapp växlar till. Se `android/INSTALLATION-SV.md`.
-- `PROTOCOL.md`: kontraktet mellan dem.
+## Krav
 
-## Snabbstart
-1. På 5090-datorn: kopiera `server/` dit och kör `sudo ./deploy/install.sh`. Anteckna URL och token.
-   Kräver att HTTPS-certifikat är påslagna i Tailscale-admin (DNS → HTTPS Certificates).
-2. På telefonen: installera `dist/viska-voice-0.1.0.apk`, ge mikrofontillstånd, aktivera Viska Voice
-   som inmatningsmetod, ange URL och token och tryck på "Testa anslutning".
-3. I FUTO Keyboard: Röstinmatning → slå på "Disable built-in voice input". Stäng av andra röst-IME:er.
+- Viska Desktop 0.7 eller senare med värdläge påslaget, på en dator med ett bra grafikkort (det
+  fungerar på vilken dator som helst, men är mycket snabbare med GPU).
+- Tailscale på både telefonen och datorn.
+- Android 9 eller senare.
+- Ett tangentbord med röstknapp, till exempel FUTO Keyboard.
 
-## Relaterade repon
-| Del | Mapp | GitLab |
-|---|---|---|
-| Webbplats getviska.app | `../website` | `getviska.app` |
-| Viska Desktop | `../desktop` | `aeonmediagroup/viska` |
-| Viska Voice (detta repo) | `../voice` | `aeonmediagroup/viska-voice` |
-| Viska Brev | `../brev` | `aeonmediagroup/viska-brev` |
+## Integritet
 
-`server/` ersätts av värdläget i Viska Desktop (`viska --host`) och tas bort när det är verifierat.
+- Ljudet går bara till din egen värd över ditt privata Tailscale-nätverk.
+- Ingen molntjänst, ingen telemetri, ingen statistik, inga konton.
+- Token sparas lokalt på telefonen, i appens privata lagring.
+
+Appen har en integritetstext i Inställningar och en skärm "Om appen / Licenser".
+
+## Installera och parkoppla
+
+1. Ladda ner `viska-voice-<version>.apk` från getviska.app och kontrollera den mot den publicerade
+   SHA-256-summan. Signeringscertifikatets fingeravtryck står nedan.
+2. Öppna filen på telefonen och tillåt installation från källan när du blir tillfrågad.
+3. Öppna Viska Voice, ge mikrofontillstånd och aktivera appen som inmatningsmetod.
+4. Slå på värdläget i Viska Desktop och visa parkopplings-QR-koden.
+5. Tryck "Skanna QR-kod" i Viska Voice (eller kopiera parkopplingslänken och tryck "Klistra in
+   länk"). Bekräfta parkopplingen och kör "Testa anslutning".
+
+Serverlistan är tom från början; inget är förkonfigurerat.
+
+### Kontrollera nedladdningen
+
+```
+sha256sum -c viska-voice-0.4.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.4.0.apk
+```
+
+Signeringscertifikatets SHA-256-fingeravtryck:
+
+```
+
+```
+
+## Inställning i FUTO Keyboard
+
+1. FUTO Keyboard, Inställningar, Röstinmatning: slå på "Disable built-in voice input".
+2. Stäng av andra röstinmatningar (t.ex. FUTO Voice Input) under System, Tangentbord,
+   Skärmtangentbord. FUTO väljer den första röstmetoden den hittar.
+3. Tryck på mikrofonknappen i FUTO för att starta Viska Voice.
+
+Känd begränsning: språket du väljer med FUTO:s jordglob syns inte för andra appar, så Viska Voice
+kan inte följa det. Använd SV/EN-knappen i Viska Voice-panelen för att byta språk.
+
+## Bygg från källkod
+
+Kräver JDK 17 och Android SDK (sätt `sdk.dir` i `android/local.properties`).
+
+```
+cd android
+./gradlew testDebugUnitTest lint assembleDebug
+```
+
+En signerad release (`assembleRelease`) kräver `android/keystore/keystore.properties` som pekar på
+din egen nyckelfil; nyckeln ingår inte i repot. Utan den blir release-APK:n osignerad.
+
+Protokollet beskrivs i `PROTOCOL.md`. Katalogen `server/` är en tillfällig fristående server som
+värdläget i Viska Desktop ersätter. Detaljerad installationsguide: `android/INSTALLATION-SV.md`.
+
+## Licens
+
+GPL-3.0-or-later. Se `LICENSE`. Tredjepartskomponenter (alla Apache-2.0) finns i `NOTICE.md`.

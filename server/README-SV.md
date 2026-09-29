@@ -2,7 +2,7 @@
 
 ## Vad det är
 
-En liten tjänst som körs på GPU-datorn (RTX 5090, `my-pc`) och håller
+En liten tjänst som körs på GPU-datorn och håller
 KB-Whisper Large (faster-whisper / CTranslate2) laddad i grafikminnet hela tiden.
 Mobilen (GrapheneOS, appen Viska Voice) skickar ljud över Tailscale, får tillbaka
 text på under en sekund och kan valfritt låta Ollama Cloud (`deepseek-v4.1-flash`)
@@ -70,7 +70,7 @@ Allt ligger i `/etc/viska-remote/env` (se `deploy/env.example`). Efter ändring:
 ```bash
 # 1. Tjänsten och modellen (ready ska bli true efter någon minut)
 systemctl status viska-remote
-curl https://my-pc.<tailnet>.ts.net/health
+curl https://<värd>.<tailnet>.ts.net/health
 #  {"status":"ok","model":"kb-whisper-large","device":"cuda","compute_type":"int8_float16","ready":true,"proofread":true,...}
 
 # 2. Modellen ligger i grafikminnet (ca 2-3 GB för processen python)
@@ -79,12 +79,12 @@ nvidia-smi
 # 3. Latens, med en svensk WAV-fil, från valfri enhet i tailnetet
 cd server && python -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/python scripts/latency_test.py prov.wav \
-    --url https://my-pc.<tailnet>.ts.net --token <TOKEN> --proofread
+    --url https://<värd>.<tailnet>.ts.net --token <TOKEN> --proofread
 #  --no-pace skickar ljudet direkt i stället för i realtid; --repeat 5 upprepar
 
 # 4. Transkribera en fil med curl
 curl -H "Authorization: Bearer <TOKEN>" -F file=@prov.wav -F language=sv \
-     -F proofread=intuitive https://my-pc.<tailnet>.ts.net/v1/audio/transcriptions
+     -F proofread=intuitive https://<värd>.<tailnet>.ts.net/v1/audio/transcriptions
 ```
 
 `latency_test.py` skriver ut tiden från `end` till `result`, som är det du märker

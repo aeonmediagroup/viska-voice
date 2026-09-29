@@ -107,6 +107,16 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
     var testing by remember { mutableStateOf(false) }
 
     fun saveServers() { prefs.servers = servers.toList() }
+    val scanQr = { ctx.startActivity(Intent(ctx, se.idealvision.viska.voice.scan.ScanActivity::class.java)) }
+    val pasteLink = {
+        val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
+            ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
+        if (PairingLink.parse(clip) == null) {
+            android.widget.Toast.makeText(ctx, "Urklipp innehåller ingen giltig parkopplingslänk", android.widget.Toast.LENGTH_LONG).show()
+        } else {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(clip!!.trim()), ctx, PairActivity::class.java))
+        }
+    }
 
     Scaffold { pad ->
         Column(
@@ -141,6 +151,16 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
 
             // ---- Servers ----
             Text("Servrar (provas uppifrån och ned)", style = MaterialTheme.typography.titleMedium)
+            if (servers.isEmpty()) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Parkoppla med din Viska-värd", style = MaterialTheme.typography.titleMedium)
+                        Text("Öppna Viska Desktop på din dator, slå på värdläget och skanna QR-koden.")
+                        Button(onClick = scanQr) { Text("Skanna QR-kod") }
+                        OutlinedButton(onClick = pasteLink) { Text("Klistra in länk") }
+                    }
+                }
+            }
             servers.forEachIndexed { i, s ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -167,17 +187,9 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                 }
             }
             OutlinedButton(onClick = { servers.add(ServerConfig("", "wss://", true)); saveServers() }) { Text("Lägg till server") }
-            OutlinedButton(onClick = {
-                val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                    ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
-                if (PairingLink.parse(clip) == null) {
-                    android.widget.Toast.makeText(ctx, "Urklipp innehåller ingen giltig parkopplingslänk", android.widget.Toast.LENGTH_LONG).show()
-                } else {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(clip!!.trim()), ctx, PairActivity::class.java))
-                }
-            }) { Text("Klistra in parkopplingslänk") }
-            OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, se.idealvision.viska.voice.scan.ScanActivity::class.java)) }) {
-                Text("Skanna QR-kod")
+            if (servers.isNotEmpty()) {
+                OutlinedButton(onClick = pasteLink) { Text("Klistra in parkopplingslänk") }
+                OutlinedButton(onClick = scanQr) { Text("Skanna QR-kod") }
             }
 
             OutlinedTextField(
@@ -238,6 +250,13 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Visa tider efter diktering", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 androidx.compose.material3.Switch(checked = showTimings, onCheckedChange = { showTimings = it; prefs.showTimings = it })
+            }
+
+            HorizontalDivider()
+            Text(LegalText.PRIVACY_TITLE, style = MaterialTheme.typography.titleMedium)
+            Text(LegalText.PRIVACY)
+            OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, AboutActivity::class.java)) }) {
+                Text("Om appen / Licenser")
             }
 
             HorizontalDivider()
