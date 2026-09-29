@@ -57,10 +57,14 @@ object Protocol {
             put("sample_rate", sampleRate)
         }.toString()
 
-    /** [proofread], when given, overrides the mode from the start message. */
-    fun encodeEnd(proofread: ProofreadMode? = null): String =
-        if (proofread == null) """{"type":"end"}"""
-        else buildJsonObject { put("type", "end"); put("proofread", proofread.wire) }.toString()
+    /** [proofread] and [lang], when given, override the values from the start message. */
+    fun encodeEnd(proofread: ProofreadMode? = null, lang: String? = null): String =
+        if (proofread == null && lang == null) """{"type":"end"}"""
+        else buildJsonObject {
+            put("type", "end")
+            if (proofread != null) put("proofread", proofread.wire)
+            if (lang != null) put("lang", lang)
+        }.toString()
     fun encodeCancel(): String = """{"type":"cancel"}"""
 
     fun decode(text: String): ServerMessage {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +71,7 @@ fun DictationPanel(
     val level by controller.session.level.collectAsState()
     val audioMs by controller.session.audioMs.collectAsState()
     val health by controller.health.collectAsState()
+    val lang by controller.lang.collectAsState()
     var mode by remember { mutableStateOf(controller.prefs.proofread) }
 
     Surface(modifier.fillMaxWidth().height(260.dp), color = MaterialTheme.colorScheme.surface) {
@@ -82,6 +84,15 @@ fun DictationPanel(
                     color = if (line == "Offline") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
+                if (controller.supportedLangs.size > 1 && lang in controller.supportedLangs) {
+                    AssistChip(
+                        onClick = controller::toggleLang,
+                        label = { Text(lang.uppercase(), fontSize = 13.sp) },
+                        modifier = Modifier.padding(end = 8.dp).semantics {
+                            contentDescription = "Språk ${lang.uppercase()}, tryck för att byta för den här inspelningen"
+                        },
+                    )
+                }
                 SingleChoiceSegmentedButtonRow {
                     val modes = listOf(ProofreadMode.OFF to "Rå", ProofreadMode.INTUITIVE to "Intuitiv")
                     modes.forEachIndexed { i, (m, label) ->

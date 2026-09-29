@@ -40,6 +40,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import se.idealvision.viska.voice.lang.AndroidLanguageSource
+import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.net.DictationResult
 import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.SessionState
@@ -112,7 +114,14 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         }
         needsPermission.value = false
         sessionField = field
-        controller.begin()
+        val lang = LanguageResolver.resolve(
+            previousImeTag = AndroidLanguageSource.previousImeTag(this),
+            hintTags = AndroidLanguageSource.hintTags(info),
+            defaultLang = controller.prefs.language,
+            supported = LanguageResolver.parseSupported(controller.prefs.followLanguages),
+            follow = controller.prefs.followKeyboard,
+        )
+        controller.begin { it.copy(lang = lang) }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

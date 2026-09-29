@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.SessionState
 
@@ -29,9 +30,9 @@ class ViskaRecognitionService : RecognitionService() {
         if (current != null) { callback.error(SpeechRecognizer.ERROR_RECOGNIZER_BUSY); return }
         if (!controller.hasMicPermission()) { callback.error(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS); return }
         current = callback
-        val requested = intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)?.substringBefore('-')?.lowercase()
+        val requested = LanguageResolver.fromExtra(intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         controller.begin { cfg ->
-            val c = if (!requested.isNullOrEmpty() && requested.length in 2..3) cfg.copy(lang = requested) else cfg
+            val c = if (requested != null) cfg.copy(lang = requested) else cfg
             // Clients expect endpointing, so never leave silence auto-stop off here.
             if (c.silenceSeconds <= 0) c.copy(silenceSeconds = 2.0) else c
         }

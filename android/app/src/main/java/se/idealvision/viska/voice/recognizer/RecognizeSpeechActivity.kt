@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.ui.DictationPanel
@@ -53,9 +54,9 @@ class RecognizeSpeechActivity : ComponentActivity() {
     private fun begin() {
         if (started) return
         started = true
-        val requested = intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)?.substringBefore('-')?.lowercase()
+        val requested = LanguageResolver.fromExtra(intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
         controller.begin { cfg ->
-            if (!requested.isNullOrEmpty() && requested.length in 2..3) cfg.copy(lang = requested) else cfg
+            if (requested != null) cfg.copy(lang = requested) else cfg
         }
     }
 

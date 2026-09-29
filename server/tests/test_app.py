@@ -293,6 +293,24 @@ def test_end_invalid_override(client, auth):
     assert msgs[-1]["code"] == "bad_request"
 
 
+def test_end_overrides_lang(client, auth, asr):
+    _end_with(client, auth, "off", {"type": "end", "lang": "en"}, lang="sv")
+    assert asr.calls[-1][1] == "en"
+
+
+def test_end_without_lang_keeps_start_lang(client, auth, asr):
+    _end_with(client, auth, "off", {"type": "end"}, lang="sv")
+    assert asr.calls[-1][1] == "sv"
+
+
+def test_end_invalid_lang(client, auth):
+    with client.websocket_connect("/v1/dictate", headers=auth) as ws:
+        start(ws)
+        ws.send_text('{"type":"end","lang":"not a lang!"}')
+        msgs = [json.loads(ws.receive_text()) for _ in range(2)]
+    assert msgs[-1]["code"] == "bad_request"
+
+
 @pytest.mark.parametrize("lang", ["auto", None, "__omit__"])
 def test_lang_auto_means_detect(client, auth, asr, lang):
     with client.websocket_connect("/v1/dictate", headers=auth) as ws:

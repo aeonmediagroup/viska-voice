@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import se.idealvision.viska.voice.audio.Recorder
+import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.net.DictationClient
 import se.idealvision.viska.voice.net.HealthChecker
 import se.idealvision.viska.voice.net.ProofreadMode
@@ -34,6 +35,20 @@ class DictationController(
     private val _health = MutableStateFlow(HealthStatus(null, null, false, false))
     val health: StateFlow<HealthStatus> = _health
 
+    private val _lang = MutableStateFlow(prefs.language)
+    /** Language of the current utterance (shown as a chip; toggling affects this utterance only). */
+    val lang: StateFlow<String> = _lang
+
+    /** Languages the chip may toggle between. */
+    val supportedLangs: List<String> get() = LanguageResolver.parseSupported(prefs.followLanguages)
+
+    fun toggleLang() {
+        val next = LanguageResolver.toggle(_lang.value, supportedLangs)
+        if (next == _lang.value) return
+        _lang.value = next
+        session.setLang(next)
+    }
+
     fun hasMicPermission() =
         ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -42,6 +57,7 @@ class DictationController(
         if (isBusy()) session.cancel() // tell the server to drop a previous utterance
         end()
         val cfg = configure(prefs.sessionConfig())
+        _lang.value = cfg.lang
         session.start(cfg)
         val rec = Recorder(
             onFrame = { session.onAudio(it) },

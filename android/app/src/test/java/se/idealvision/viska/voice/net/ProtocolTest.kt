@@ -16,6 +16,14 @@ class ProtocolTest {
         assertEquals("""{"type":"end","proofread":"intuitive"}""", Protocol.encodeEnd(ProofreadMode.INTUITIVE))
     }
 
+    @Test fun encodeEndWithLang() {
+        assertEquals("""{"type":"end","lang":"en"}""", Protocol.encodeEnd(lang = "en"))
+        assertEquals(
+            """{"type":"end","proofread":"off","lang":"sv"}""",
+            Protocol.encodeEnd(ProofreadMode.OFF, "sv"),
+        )
+    }
+
     @Test fun decodeReady() = assertEquals(ServerMessage.Ready, Protocol.decode("""{"type":"ready"}"""))
 
     @Test fun decodeFullResult() {

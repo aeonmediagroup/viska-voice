@@ -67,6 +67,8 @@ class DictationSession(
     val audioMs: StateFlow<Long> = _audioMs
 
     private var cfg = SessionConfig(emptyList(), "")
+    /** Language chosen by the user after recording began; sent with `end` only when set. */
+    private var langOverride: String? = null
     private var servers: List<ServerConfig> = emptyList()
     private val chunks = ArrayList<ByteArray>()
     private var bytes = 0L
@@ -90,6 +92,7 @@ class DictationSession(
     fun start(config: SessionConfig) = synchronized(lock) {
         teardownLocked()
         cfg = config
+        langOverride = null
         servers = config.servers.filter { it.enabled }
         chunks.clear(); bytes = 0; sent = 0
         ended = false; endSent = false; allFailed = false; autoRetried = false; lastError = null
@@ -117,6 +120,9 @@ class DictationSession(
 
     /** Change Rå/Intuitiv for the current utterance; sent with `end` (also on resends). */
     fun setProofread(mode: ProofreadMode): Unit = synchronized(lock) { cfg = cfg.copy(proofread = mode) }
+
+    /** Change the language for the current utterance; sent with `end` (also on resends). */
+    fun setLang(lang: String): Unit = synchronized(lock) { langOverride = lang }
 
     /** User pressed stop (or auto-stop): send end and wait for the result. */
     fun stop() = synchronized(lock) { stopLocked() }
@@ -246,7 +252,7 @@ class DictationSession(
         }
         if (ended && !endSent) {
             endSent = true
-            if (!c.sendText(Protocol.encodeEnd(cfg.proofread))) { failAttemptLocked("Kunde inte skicka slut"); return }
+            if (!c.sendText(Protocol.encodeEnd(cfg.proofread, langOverride))) { failAttemptLocked("Kunde inte skicka slut"); return }
             timeoutJob?.cancel()
             timeoutJob = scope.launch {
                 delay(resultTimeoutMs)

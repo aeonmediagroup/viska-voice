@@ -10,7 +10,7 @@ Auth: every request needs `Authorization: Bearer <VISKA_REMOTE_TOKEN>`. Missing 
 ## WS /v1/dictate
 1. Client → text: `{"type":"start","lang":"sv","proofread":"off"|"intuitive","sample_rate":16000}`
 2. Client → binary frames: PCM16 little-endian mono 16 kHz, any size (app sends 100 ms = 3200 bytes). Frames may arrive before the server replies to start.
-3. Client → text `{"type":"end"}` or `{"type":"end","proofread":"off"|"intuitive"}` (transcribe; an optional `proofread` in end OVERRIDES the value from start, so the user can flip Rå/Intuitiv while speaking) or `{"type":"cancel"}` (drop audio, server closes 1000).
+3. Client → text `{"type":"end"}` or `{"type":"end","proofread":"off"|"intuitive","lang":"sv"|"en"|...}` (transcribe; an optional `proofread` in end OVERRIDES the value from start, so the user can flip Rå/Intuitiv while speaking; an optional `lang` in end likewise OVERRIDES the `lang` from start, so the user can switch language while speaking; both keys are optional) or `{"type":"cancel"}` (drop audio, server closes 1000).
 4. Server → text, exactly one of:
    - `{"type":"result","raw":"...","text":"...","proofread_applied":true|false,"warning":null|"proofread_failed"|"proofread_timeout"|"proofread_unavailable","audio_ms":1234,"timings":{"asr_ms":210,"proof_ms":640,"total_ms":870}}`
      `text` == `raw` when proofread is off or failed.

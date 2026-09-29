@@ -36,6 +36,16 @@ class ViskaPrefs(context: Context) {
         get() = sp.getString(K_LANG, "sv") ?: "sv"
         set(v) = sp.edit().putString(K_LANG, v).apply()
 
+    /** Follow the language of the keyboard that launched us (default on). */
+    var followKeyboard: Boolean
+        get() = sp.getBoolean(K_FOLLOW, true)
+        set(v) = sp.edit().putBoolean(K_FOLLOW, v).apply()
+
+    /** Comma separated languages the keyboard may select ("Språk som följer tangentbordet"). */
+    var followLanguages: String
+        get() = sp.getString(K_FOLLOW_LANGS, "sv,en") ?: "sv,en"
+        set(v) = sp.edit().putString(K_FOLLOW_LANGS, v).apply()
+
     var proofread: ProofreadMode
         get() = ProofreadMode.fromWire(sp.getString(K_PROOF, ProofreadMode.INTUITIVE.wire))
         set(v) = sp.edit().putString(K_PROOF, v.wire).apply()
@@ -58,6 +68,8 @@ class ViskaPrefs(context: Context) {
         private const val K_SERVERS = "servers"
         private const val K_TOKEN = "token"
         private const val K_LANG = "lang"
+        private const val K_FOLLOW = "follow_keyboard"
+        private const val K_FOLLOW_LANGS = "follow_languages"
         private const val K_PROOF = "proofread"
         private const val K_TIMINGS = "show_timings"
         private const val K_SILENCE = "silence_seconds"

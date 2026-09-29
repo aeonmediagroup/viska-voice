@@ -202,6 +202,12 @@ def create_app(settings: Settings, asr: ASR, proofreader: Proofreader) -> FastAP
                             await send_error("bad_request", "invalid proofread value")
                             return
                         mode = override
+                    if "lang" in data:  # `end` may override the language from `start`
+                        ok, end_lang = _language(data.get("lang"))
+                        if not ok:
+                            await send_error("bad_request", "invalid lang value")
+                            return
+                        lang = end_lang
                     nbytes = len(buf)
                     audio = pcm16_to_float32(buf)  # odd trailing byte dropped
                     del buf[:]

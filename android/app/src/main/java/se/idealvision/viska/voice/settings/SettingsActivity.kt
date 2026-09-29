@@ -30,6 +30,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import se.idealvision.viska.voice.lang.LanguageResolver
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,6 +94,8 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
     val servers = remember { mutableStateListOf<ServerConfig>().apply { addAll(prefs.servers) } }
     var token by remember { mutableStateOf(prefs.token) }
     var lang by remember { mutableStateOf(prefs.language) }
+    var follow by remember { mutableStateOf(prefs.followKeyboard) }
+    var followLangs by remember { mutableStateOf(LanguageResolver.parseSupported(prefs.followLanguages)) }
     var proof by remember { mutableStateOf(prefs.proofread) }
     var showTimings by remember { mutableStateOf(prefs.showTimings) }
     var silence by remember { mutableStateOf(prefs.silenceSeconds) }
@@ -169,6 +173,24 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("sv" to "Svenska", "en" to "English", "auto" to "Auto").forEach { (code, name) ->
                     FilterChip(selected = lang == code, onClick = { lang = code; prefs.language = code }, label = { Text(name) })
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Följ tangentbordets språk", Modifier.weight(1f))
+                Switch(checked = follow, onCheckedChange = { follow = it; prefs.followKeyboard = it })
+            }
+            Text("Språk som följer tangentbordet", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("sv" to "Svenska", "en" to "English").forEach { (code, name) ->
+                    FilterChip(
+                        selected = code in followLangs, enabled = follow,
+                        onClick = {
+                            val next = if (code in followLangs) followLangs - code else (followLangs + code).sortedBy { LanguageResolver.ALL.indexOf(it) }
+                            if (next.isNotEmpty()) { followLangs = next; prefs.followLanguages = next.joinToString(",") }
+                        },
+                        label = { Text(name) },
+                    )
                 }
             }
 
