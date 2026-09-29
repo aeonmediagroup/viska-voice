@@ -1,0 +1,139 @@
+package se.idealvision.viska.voice.net
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+
+/** Proofreading mode sent in the start message. */
+enum class ProofreadMode(val wire: String) {
+    OFF("off"),
+    INTUITIVE("intuitive");
+
+    companion object {
+        fun fromWire(s: String?): ProofreadMode = entries.firstOrNull { it.wire == s } ?: INTUITIVE
+    }
+}
+
+data class Timings(val asrMs: Long?, val proofMs: Long?, val totalMs: Long?)
+
+data class DictationResult(
+    val raw: String,
+    val text: String,
+    val proofreadApplied: Boolean,
+    val warning: String?,
+    val audioMs: Long?,
+    val timings: Timings?,
+)
+
+/** Messages the server may send on /v1/dictate. */
+sealed interface ServerMessage {
+    data object Ready : ServerMessage
+    data class Result(val result: DictationResult) : ServerMessage
+    data class Error(val code: String, val message: String) : ServerMessage
+    /** Anything we could not understand (malformed JSON, unknown type). */
+    data class Unknown(val text: String) : ServerMessage
+}
+
+/** Pure encode/decode of PROTOCOL.md v1 (no I/O). */
+object Protocol {
+    const val SAMPLE_RATE = 16000
+    const val PATH = "/v1/dictate"
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun encodeStart(lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE): String =
+        buildJsonObject {
+            put("type", "start")
+            put("lang", lang)
+            put("proofread", proofread.wire)
+            put("sample_rate", sampleRate)
+        }.toString()
+
+    /** [proofread], when given, overrides the mode from the start message. */
+    fun encodeEnd(proofread: ProofreadMode? = null): String =
+        if (proofread == null) """{"type":"end"}"""
+        else buildJsonObject { put("type", "end"); put("proofread", proofread.wire) }.toString()
+    fun encodeCancel(): String = """{"type":"cancel"}"""
+
+    fun decode(text: String): ServerMessage {
+        val obj: JsonObject = try {
+            json.parseToJsonElement(text) as? JsonObject
+        } catch (e: Exception) {
+            null
+        } ?: return ServerMessage.Unknown(text)
+
+        return when (obj.str("type")) {
+            "ready" -> ServerMessage.Ready
+            "result" -> {
+                val raw = obj.str("raw") ?: obj.str("text") ?: ""
+                val txt = obj.str("text") ?: raw
+                val timings = (obj["timings"] as? JsonObject)?.let {
+                    Timings(it.long("asr_ms"), it.long("proof_ms"), it.long("total_ms"))
+                }
+                ServerMessage.Result(
+                    DictationResult(
+                        raw = raw,
+                        text = txt,
+                        proofreadApplied = (obj["proofread_applied"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                        warning = obj.str("warning"),
+                        audioMs = obj.long("audio_ms"),
+                        timings = timings,
+                    )
+                )
+            }
+            "error" -> ServerMessage.Error(obj.str("code") ?: "internal", obj.str("message") ?: "")
+            else -> ServerMessage.Unknown(text)
+        }
+    }
+
+    /**
+     * Turns a user supplied server URL (wss://host, https://host, host, optional path) into the
+     * dictation WebSocket URL. Returns null when blank.
+     */
+    fun dictateUrl(base: String): String? {
+        val b = normalizeBase(base) ?: return null
+        val ws = when {
+            b.startsWith("https://") -> "wss://" + b.removePrefix("https://")
+            b.startsWith("http://") -> "ws://" + b.removePrefix("http://")
+            else -> b
+        }
+        return if (ws.endsWith(PATH)) ws else ws + PATH
+    }
+
+    /** HTTP(S) URL for /health derived from the same base. */
+    fun healthUrl(base: String): String? {
+        val b = normalizeBase(base) ?: return null
+        val http = when {
+            b.startsWith("wss://") -> "https://" + b.removePrefix("wss://")
+            b.startsWith("ws://") -> "http://" + b.removePrefix("ws://")
+            else -> b
+        }
+        return http.removeSuffix(PATH) + "/health"
+    }
+
+    private fun normalizeBase(base: String): String? {
+        var b = base.trim().trimEnd('/')
+        if (b.isEmpty()) return null
+        if (!b.contains("://")) b = "wss://$b"
+        return b
+    }
+
+    private fun JsonObject.str(k: String): String? =
+        (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+    private fun JsonObject.long(k: String): Long? {
+        val p = (this[k] as? JsonPrimitive) ?: return null
+        return p.longOrNull ?: p.contentOrNull?.toDoubleOrNull()?.toLong()
+    }
+
+    @Suppress("unused")
+    private fun JsonElement.asInt(): Int? = (this as? JsonPrimitive)?.intOrNull
+}

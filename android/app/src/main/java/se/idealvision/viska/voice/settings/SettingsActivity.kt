@@ -1,0 +1,229 @@
+package se.idealvision.viska.voice.settings
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
+import se.idealvision.viska.voice.net.HealthChecker
+import se.idealvision.viska.voice.net.HealthResult
+import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.net.ServerConfig
+import se.idealvision.viska.voice.ui.ViskaTheme
+
+class SettingsActivity : ComponentActivity() {
+    private lateinit var micState: androidx.compose.runtime.MutableState<Boolean>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = ViskaPrefs(this)
+        val autoRequest = intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)
+        setContent {
+            ViskaTheme {
+                micState = remember { mutableStateOf(hasMic()) }
+                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micState.value = it }
+                LaunchedEffect(Unit) { if (autoRequest && !micState.value) launcher.launch(Manifest.permission.RECORD_AUDIO) }
+                SettingsScreen(prefs, micState.value) { launcher.launch(Manifest.permission.RECORD_AUDIO) }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::micState.isInitialized) micState.value = hasMic()
+    }
+
+    private fun hasMic() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    companion object {
+        const val EXTRA_REQUEST_MIC = "request_mic"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val servers = remember { mutableStateListOf<ServerConfig>().apply { addAll(prefs.servers) } }
+    var token by remember { mutableStateOf(prefs.token) }
+    var lang by remember { mutableStateOf(prefs.language) }
+    var proof by remember { mutableStateOf(prefs.proofread) }
+    var showTimings by remember { mutableStateOf(prefs.showTimings) }
+    var silence by remember { mutableStateOf(prefs.silenceSeconds) }
+    val results = remember { mutableStateListOf<String>() }
+    var testing by remember { mutableStateOf(false) }
+
+    fun saveServers() { prefs.servers = servers.toList() }
+
+    Scaffold { pad ->
+        Column(
+            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Viska Voice", style = MaterialTheme.typography.headlineMedium)
+
+            // ---- Setup guide ----
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Installationsguide", style = MaterialTheme.typography.titleMedium)
+                    Text("1. Ge Viska Voice tillstånd att använda mikrofonen.")
+                    Button(onClick = requestMic, enabled = !micGranted) {
+                        Text(if (micGranted) "Mikrofon: tillåten" else "Ge mikrofontillstånd")
+                    }
+                    Text("2. Aktivera Viska Voice som inmatningsmetod.")
+                    Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) {
+                        Text("Öppna tangentbordsinställningar")
+                    }
+                    Text(
+                        "3. Öppna FUTO Keyboards inställningar → Röstinmatning och slå på " +
+                            "\"Disable built-in voice input\". Stäng av andra röstinmatningar, t.ex. " +
+                            "FUTO Voice Input, eftersom FUTO väljer den första röstmetoden den hittar."
+                    )
+                }
+            }
+
+            // ---- Servers ----
+            Text("Servrar (provas uppifrån och ned)", style = MaterialTheme.typography.titleMedium)
+            servers.forEachIndexed { i, s ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = s.enabled, onCheckedChange = { servers[i] = s.copy(enabled = it); saveServers() })
+                            OutlinedTextField(
+                                value = s.label, singleLine = true, label = { Text("Namn") },
+                                onValueChange = { servers[i] = s.copy(label = it); saveServers() },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = s.url, singleLine = true, label = { Text("Adress (wss://…)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            onValueChange = { servers[i] = s.copy(url = it.trim()); saveServers() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row {
+                            TextButton(enabled = i > 0, onClick = { servers.add(i - 1, servers.removeAt(i)); saveServers() }) { Text("Upp") }
+                            TextButton(enabled = i < servers.lastIndex, onClick = { servers.add(i + 1, servers.removeAt(i)); saveServers() }) { Text("Ned") }
+                            TextButton(onClick = { servers.removeAt(i); saveServers() }) { Text("Ta bort") }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(onClick = { servers.add(ServerConfig("", "wss://", true)); saveServers() }) { Text("Lägg till server") }
+
+            OutlinedTextField(
+                value = token, onValueChange = { token = it; prefs.token = it },
+                label = { Text("Token") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                supportingText = { Text("Sparas i klartext i appens privata lagring.") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            HorizontalDivider()
+            Text("Språk", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("sv" to "Svenska", "en" to "English", "auto" to "Auto").forEach { (code, name) ->
+                    FilterChip(selected = lang == code, onClick = { lang = code; prefs.language = code }, label = { Text(name) })
+                }
+            }
+
+            Text("Standardläge", style = MaterialTheme.typography.titleMedium)
+            SingleChoiceSegmentedButtonRow {
+                val modes = listOf(ProofreadMode.OFF to "Rå", ProofreadMode.INTUITIVE to "Intuitiv")
+                modes.forEachIndexed { i, (m, name) ->
+                    SegmentedButton(
+                        selected = proof == m, onClick = { proof = m; prefs.proofread = m },
+                        shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                    ) { Text(name) }
+                }
+            }
+
+            Text(
+                if (silence <= 0f) "Automatiskt stopp vid tystnad: av" else "Automatiskt stopp efter %.1f s tystnad".format(silence),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Slider(
+                value = silence, valueRange = 0f..5f, steps = 9,
+                onValueChange = { silence = it },
+                onValueChangeFinished = { prefs.silenceSeconds = silence },
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Visa tider efter diktering", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                androidx.compose.material3.Switch(checked = showTimings, onCheckedChange = { showTimings = it; prefs.showTimings = it })
+            }
+
+            HorizontalDivider()
+            Button(
+                enabled = !testing,
+                onClick = {
+                    testing = true; results.clear()
+                    scope.launch {
+                        val hc = HealthChecker()
+                        for (s in servers.filter { it.url.isNotBlank() }) {
+                            results.add(formatHealth(s, hc.check(s.url)))
+                        }
+                        if (results.isEmpty()) results.add("Inga servrar att testa")
+                        testing = false
+                    }
+                },
+            ) { Text(if (testing) "Testar…" else "Testa anslutning") }
+            results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+private fun formatHealth(s: ServerConfig, r: HealthResult): String {
+    val name = s.label.ifBlank { s.url }
+    return if (r.ok) {
+        "$name: ${r.rttMs} ms · ${if (r.ready) "redo" else "startar (inte redo)"} · ${r.model ?: "?"} · ${r.device ?: "?"}" +
+            when (r.proofread) { true -> " · korrektur på"; false -> " · korrektur av"; null -> "" }
+    } else {
+        "$name: fel – ${r.error ?: "okänt"}"
+    }
+}

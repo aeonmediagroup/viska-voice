@@ -1,0 +1,154 @@
+package se.idealvision.viska.voice.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.session.ConnState
+import se.idealvision.viska.voice.session.DictationController
+import se.idealvision.viska.voice.session.SessionState
+
+fun formatTimer(ms: Long): String {
+    val s = ms / 1000
+    return "%02d:%02d".format(s / 60, s % 60)
+}
+
+fun statusLine(conn: ConnState, healthLabel: String?, healthRtt: Long?, healthChecked: Boolean): String = when (conn) {
+    is ConnState.Connected ->
+        if (healthLabel == conn.server.label && healthRtt != null) "${conn.server.label} · $healthRtt ms" else conn.server.label
+    is ConnState.Connecting ->
+        if (healthLabel == conn.server.label && healthRtt != null) "${conn.server.label} · $healthRtt ms" else "${conn.server.label} …"
+    is ConnState.Failed -> "Offline"
+    ConnState.None -> if (healthChecked && healthLabel == null) "Offline" else ""
+}
+
+/** Compact (~260 dp) dictation panel for the IME and the RECOGNIZE_SPEECH activity. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DictationPanel(
+    controller: DictationController,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by controller.session.state.collectAsState()
+    val conn by controller.session.connection.collectAsState()
+    val level by controller.session.level.collectAsState()
+    val audioMs by controller.session.audioMs.collectAsState()
+    val health by controller.health.collectAsState()
+    var mode by remember { mutableStateOf(controller.prefs.proofread) }
+
+    Surface(modifier.fillMaxWidth().height(260.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val line = statusLine(conn, health.label, health.rttMs, health.checked)
+                Text(
+                    line,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (line == "Offline") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                SingleChoiceSegmentedButtonRow {
+                    val modes = listOf(ProofreadMode.OFF to "Rå", ProofreadMode.INTUITIVE to "Intuitiv")
+                    modes.forEachIndexed { i, (m, label) ->
+                        SegmentedButton(
+                            selected = mode == m,
+                            onClick = { mode = m; controller.setProofread(m) },
+                            shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                            modifier = Modifier.height(36.dp),
+                        ) { Text(label, fontSize = 13.sp) }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when (val s = state) {
+                    SessionState.Recording -> RecordingContent(level, audioMs, onStop = controller::stop)
+                    SessionState.Transcribing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(Modifier.size(48.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("Tolkar…", style = MaterialTheme.typography.titleMedium)
+                    }
+                    is SessionState.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            s.message, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 4,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (s.retryable) Button(onClick = controller::retry) { Text("Försök igen") }
+                    }
+                    is SessionState.Done -> Text("Klart", style = MaterialTheme.typography.titleMedium)
+                    SessionState.Idle -> Text("Startar…", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = onCancel) { Text("Avbryt") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingContent(level: Float, audioMs: Long, onStop: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        LevelMeter(level, Modifier.fillMaxWidth(0.8f).height(10.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            formatTimer(audioMs),
+            fontSize = 20.sp, fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = onStop,
+            modifier = Modifier.size(84.dp).semantics { contentDescription = "Stoppa" },
+            shape = CircleShape,
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+        ) {
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
+        }
+    }
+}
+
+@Composable
+fun LevelMeter(level: Float, modifier: Modifier = Modifier) {
+    Box(modifier.clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(
+            Modifier.fillMaxWidth(level.coerceIn(0f, 1f)).fillMaxSize()
+                .background(MaterialTheme.colorScheme.primary)
+        )
+    }
+}

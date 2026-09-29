@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Viska Voice</string>
+    <string name="subtype_sv">Svenska (röst)</string>
+    <string name="subtype_any">Röstinmatning</string>
+</resources>

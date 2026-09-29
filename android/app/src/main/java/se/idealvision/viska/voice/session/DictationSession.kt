@@ -1,0 +1,316 @@
+package se.idealvision.viska.voice.session
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import se.idealvision.viska.voice.audio.SilenceDetector
+import se.idealvision.viska.voice.net.Connection
+import se.idealvision.viska.voice.net.DictationResult
+import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.net.Protocol
+import se.idealvision.viska.voice.net.ServerConfig
+import se.idealvision.viska.voice.net.ServerMessage
+import se.idealvision.viska.voice.net.Transport
+import se.idealvision.viska.voice.net.TransportListener
+
+data class SessionConfig(
+    val servers: List<ServerConfig>,
+    val token: String,
+    val lang: String = "sv",
+    val proofread: ProofreadMode = ProofreadMode.INTUITIVE,
+    /** 0 disables silence auto-stop. */
+    val silenceSeconds: Double = 2.0,
+)
+
+sealed interface SessionState {
+    data object Idle : SessionState
+    data object Recording : SessionState
+    data object Transcribing : SessionState
+    data class Done(val result: DictationResult) : SessionState
+    data class Error(val message: String, val retryable: Boolean) : SessionState
+}
+
+sealed interface ConnState {
+    data object None : ConnState
+    data class Connecting(val server: ServerConfig) : ConnState
+    data class Connected(val server: ServerConfig) : ConnState
+    data class Failed(val reason: String) : ConnState
+}
+
+/**
+ * One dictation utterance: buffers all audio in memory, streams it to the first reachable server,
+ * falls back to the next server (resending the full buffer) on failure, and retains the buffer
+ * until a result arrives so the user can retry.
+ *
+ * Audio is pushed in via [onAudio] (any thread). All state changes are serialised by a lock.
+ */
+class DictationSession(
+    private val transport: Transport,
+    private val scope: CoroutineScope,
+    private val connectTimeoutMs: Long = 3000,
+    private val resultTimeoutMs: Long = 45_000,
+    private val maxQueuedBytes: Long = 2_000_000,
+    private val autoRecover: Boolean = true,
+    private val autoRetryDelayMs: Long = 800,
+) {
+    private val lock = Any()
+    private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
+    private val _conn = MutableStateFlow<ConnState>(ConnState.None)
+    private val _level = MutableStateFlow(0f)
+    private val _audioMs = MutableStateFlow(0L)
+    val state: StateFlow<SessionState> = _state
+    val connection: StateFlow<ConnState> = _conn
+    val level: StateFlow<Float> = _level
+    val audioMs: StateFlow<Long> = _audioMs
+
+    private var cfg = SessionConfig(emptyList(), "")
+    private var servers: List<ServerConfig> = emptyList()
+    private val chunks = ArrayList<ByteArray>()
+    private var bytes = 0L
+    private var sent = 0
+    private var conn: Connection? = null
+    private var gen = 0
+    private var serverIdx = 0
+    private var open = false
+    private var ended = false
+    private var endSent = false
+    private var allFailed = false
+    private var autoRetried = false
+    private var lastError: String? = null
+    private var detector = SilenceDetector(0)
+    private var timeoutJob: Job? = null
+    private var pumpJob: Job? = null
+
+    /** Total buffered audio (test/diagnostics). */
+    val bufferedBytes: Long get() = synchronized(lock) { bytes }
+
+    fun start(config: SessionConfig) = synchronized(lock) {
+        teardownLocked()
+        cfg = config
+        servers = config.servers.filter { it.enabled }
+        chunks.clear(); bytes = 0; sent = 0
+        ended = false; endSent = false; allFailed = false; autoRetried = false; lastError = null
+        detector = SilenceDetector((config.silenceSeconds * 1000).toLong())
+        _audioMs.value = 0; _level.value = 0f
+        _state.value = SessionState.Recording
+        if (servers.isEmpty()) {
+            allFailed = true
+            _conn.value = ConnState.Failed("Ingen server aktiverad")
+            lastError = "Ingen server aktiverad"
+        } else connectLocked(0)
+    }
+
+    /** Push one PCM16 frame. Safe from the recorder thread. */
+    fun onAudio(frame: ByteArray): Unit = synchronized(lock) {
+        if (_state.value != SessionState.Recording) return
+        chunks.add(frame)
+        bytes += frame.size
+        _audioMs.value = bytes / 32
+        val silent = detector.onFrame(frame)
+        _level.value = SilenceDetector.level(detector.lastRms)
+        if (open) pumpLocked()
+        if (silent) stopLocked()
+    }
+
+    /** Change Rå/Intuitiv for the current utterance; sent with `end` (also on resends). */
+    fun setProofread(mode: ProofreadMode): Unit = synchronized(lock) { cfg = cfg.copy(proofread = mode) }
+
+    /** User pressed stop (or auto-stop): send end and wait for the result. */
+    fun stop() = synchronized(lock) { stopLocked() }
+
+    private fun stopLocked() {
+        if (_state.value != SessionState.Recording) return
+        ended = true
+        _level.value = 0f
+        _state.value = SessionState.Transcribing
+        when {
+            allFailed -> giveUpLocked()
+            open -> pumpLocked()
+            // else: still connecting; onOpen will flush everything + end.
+        }
+    }
+
+    /** Discard everything; tells the server to drop the audio. */
+    fun cancel() = synchronized(lock) {
+        if (open) conn?.sendText(Protocol.encodeCancel())
+        teardownLocked(graceful = true)
+        chunks.clear(); bytes = 0; sent = 0
+        _state.value = SessionState.Idle
+        _conn.value = ConnState.None
+    }
+
+    /** After an Error: resend the buffered utterance (start + audio + end) beginning with the first server. */
+    fun retry(): Unit = synchronized(lock) {
+        val s = _state.value
+        if (s !is SessionState.Error || !s.retryable) return
+        teardownLocked()
+        ended = true; endSent = false; allFailed = false; autoRetried = true; sent = 0
+        _state.value = SessionState.Transcribing
+        if (servers.isEmpty()) finalErrorLocked() else connectLocked(0)
+    }
+
+    /** Fatal local failure (e.g. microphone error): stop and show [message] without retry. */
+    fun abort(message: String, retryable: Boolean = false) = synchronized(lock) {
+        if (!isActive()) return@synchronized
+        teardownLocked()
+        _state.value = SessionState.Error(message, retryable && bytes > 0)
+        if (retryable && bytes > 0) { ended = true; allFailed = true }
+    }
+
+    /** Back to Idle after the result has been consumed. */
+    fun reset() = synchronized(lock) {
+        teardownLocked()
+        chunks.clear(); bytes = 0; sent = 0
+        _state.value = SessionState.Idle
+        _conn.value = ConnState.None
+    }
+
+    /** Snapshot of the whole utterance (PCM16 LE), e.g. for tests or the RecognitionService. */
+    fun bufferedAudio(): ByteArray = synchronized(lock) {
+        val out = ByteArray(bytes.toInt()); var p = 0
+        for (c in chunks) { System.arraycopy(c, 0, out, p, c.size); p += c.size }
+        out
+    }
+
+    // ---- internals (lock held) ----
+
+    private fun teardownLocked(graceful: Boolean = false) {
+        gen++
+        timeoutJob?.cancel(); timeoutJob = null
+        pumpJob?.cancel(); pumpJob = null
+        conn?.let { if (graceful) it.close() else it.abort() }
+        conn = null
+        open = false
+    }
+
+    private fun connectLocked(idx: Int) {
+        teardownLocked()
+        serverIdx = idx
+        sent = 0; endSent = false
+        val server = servers[idx]
+        val myGen = gen
+        _conn.value = ConnState.Connecting(server)
+        val url = Protocol.dictateUrl(server.url)
+        if (url == null) { failAttemptLocked("Ogiltig adress för ${server.label}"); return }
+        val listener = object : TransportListener {
+            override fun onOpen() = synchronized(lock) { if (myGen == gen) onOpenLocked() }
+            override fun onText(text: String) = synchronized(lock) { if (myGen == gen) onTextLocked(text) }
+            override fun onClosed() = synchronized(lock) {
+                if (myGen == gen && isActive()) failAttemptLocked("Anslutningen stängdes")
+            }
+            override fun onFailure(reason: String) = synchronized(lock) {
+                if (myGen == gen && isActive()) failAttemptLocked(reason)
+            }
+        }
+        conn = try {
+            transport.open(url, cfg.token, listener)
+        } catch (e: Exception) {
+            failAttemptLocked(e.message ?: "Kunde inte ansluta"); return
+        }
+        timeoutJob = scope.launch {
+            delay(connectTimeoutMs)
+            synchronized(lock) { if (myGen == gen && !open) failAttemptLocked("Timeout vid anslutning till ${server.label}") }
+        }
+    }
+
+    private fun isActive() = _state.value.let { it == SessionState.Recording || it == SessionState.Transcribing }
+
+    private fun onOpenLocked() {
+        open = true
+        timeoutJob?.cancel(); timeoutJob = null
+        val c = conn ?: return
+        _conn.value = ConnState.Connected(servers[serverIdx])
+        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread))
+        pumpLocked()
+    }
+
+    /** Flush unsent audio (with back-pressure); send end once everything is out and stop was requested. */
+    private fun pumpLocked() {
+        val c = conn ?: return
+        val myGen = gen
+        while (sent < chunks.size) {
+            if (c.queuedBytes() > maxQueuedBytes) {
+                if (pumpJob?.isActive != true) {
+                    pumpJob = scope.launch {
+                        delay(100)
+                        synchronized(lock) { if (myGen == gen && open) pumpLocked() }
+                    }
+                }
+                return
+            }
+            if (!c.sendBinary(chunks[sent])) { failAttemptLocked("Kunde inte skicka ljud"); return }
+            sent++
+        }
+        if (ended && !endSent) {
+            endSent = true
+            if (!c.sendText(Protocol.encodeEnd(cfg.proofread))) { failAttemptLocked("Kunde inte skicka slut"); return }
+            timeoutJob?.cancel()
+            timeoutJob = scope.launch {
+                delay(resultTimeoutMs)
+                synchronized(lock) { if (myGen == gen) failAttemptLocked("Timeout: inget svar från servern") }
+            }
+        }
+    }
+
+    private fun onTextLocked(text: String) {
+        if (!isActive()) return
+        when (val m = Protocol.decode(text)) {
+            is ServerMessage.Result -> finishLocked(m.result)
+            is ServerMessage.Error -> when (m.code) {
+                "empty_audio" -> finishLocked(DictationResult("", "", false, null, 0, null))
+                "too_long" -> {
+                    teardownLocked(graceful = true)
+                    _state.value = SessionState.Error("Inspelningen är för lång (max 10 minuter)", false)
+                    chunks.clear(); bytes = 0
+                }
+                else -> failAttemptLocked("${m.code}: ${m.message}")
+            }
+            else -> Unit // ready / unknown: informational
+        }
+    }
+
+    private fun finishLocked(r: DictationResult) {
+        teardownLocked(graceful = true)
+        chunks.clear(); bytes = 0; sent = 0
+        _state.value = SessionState.Done(r)
+    }
+
+    private fun failAttemptLocked(reason: String) {
+        lastError = reason
+        val next = serverIdx + 1
+        if (next < servers.size) {
+            connectLocked(next)
+            return
+        }
+        teardownLocked()
+        allFailed = true
+        _conn.value = ConnState.Failed(reason)
+        // While still recording keep buffering locally; the error is surfaced on stop.
+        if (ended) giveUpLocked()
+    }
+
+    /** All servers failed after stop: do ONE automatic full resend from server 0 (4G blip), then surface the error. */
+    private fun giveUpLocked() {
+        if (autoRecover && !autoRetried && servers.isNotEmpty()) {
+            autoRetried = true
+            val myGen = gen
+            timeoutJob?.cancel()
+            timeoutJob = scope.launch {
+                delay(autoRetryDelayMs)
+                synchronized(lock) {
+                    if (myGen == gen && _state.value == SessionState.Transcribing) {
+                        allFailed = false
+                        connectLocked(0)
+                    }
+                }
+            }
+        } else finalErrorLocked()
+    }
+
+    private fun finalErrorLocked() {
+        _state.value = SessionState.Error("Kunde inte nå någon server: ${lastError ?: "okänt fel"}", true)
+    }
+}

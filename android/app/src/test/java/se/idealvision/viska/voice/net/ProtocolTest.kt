@@ -1,0 +1,72 @@
+package se.idealvision.viska.voice.net
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProtocolTest {
+    @Test fun encodeStart() {
+        val s = Protocol.encodeStart("sv", ProofreadMode.OFF)
+        assertEquals("""{"type":"start","lang":"sv","proofread":"off","sample_rate":16000}""", s)
+        assertTrue(Protocol.encodeStart("en", ProofreadMode.INTUITIVE).contains(""""proofread":"intuitive""""))
+    }
+
+    @Test fun encodeEndCancel() {
+        assertEquals("""{"type":"end"}""", Protocol.encodeEnd())
+        assertEquals("""{"type":"cancel"}""", Protocol.encodeCancel())
+        assertEquals("""{"type":"end","proofread":"intuitive"}""", Protocol.encodeEnd(ProofreadMode.INTUITIVE))
+    }
+
+    @Test fun decodeReady() = assertEquals(ServerMessage.Ready, Protocol.decode("""{"type":"ready"}"""))
+
+    @Test fun decodeFullResult() {
+        val m = Protocol.decode(
+            """{"type":"result","raw":"hej pa dig","text":"Hej på dig.","proofread_applied":true,"warning":null,
+            "audio_ms":1234,"timings":{"asr_ms":210,"proof_ms":640,"total_ms":870}}"""
+        ) as ServerMessage.Result
+        with(m.result) {
+            assertEquals("hej pa dig", raw); assertEquals("Hej på dig.", text)
+            assertTrue(proofreadApplied); assertNull(warning); assertEquals(1234L, audioMs)
+            assertEquals(Timings(210, 640, 870), timings)
+        }
+    }
+
+    @Test fun decodeResultWarningVariants() {
+        for (w in listOf("proofread_failed", "proofread_timeout", "proofread_unavailable")) {
+            val m = Protocol.decode(
+                """{"type":"result","raw":"a","text":"a","proofread_applied":false,"warning":"$w","audio_ms":500,"timings":{"asr_ms":1,"proof_ms":null,"total_ms":2}}"""
+            ) as ServerMessage.Result
+            assertFalse(m.result.proofreadApplied); assertEquals(w, m.result.warning)
+            assertNull(m.result.timings!!.proofMs)
+        }
+    }
+
+    @Test fun decodeEmptyResult() {
+        val m = Protocol.decode("""{"type":"result","raw":"","text":"","proofread_applied":false,"warning":null,"audio_ms":100}""") as ServerMessage.Result
+        assertEquals("", m.result.text); assertNull(m.result.timings)
+    }
+
+    @Test fun decodeAllErrorCodes() {
+        for (c in listOf("bad_request", "empty_audio", "too_long", "not_ready", "internal")) {
+            val m = Protocol.decode("""{"type":"error","code":"$c","message":"boom"}""") as ServerMessage.Error
+            assertEquals(c, m.code); assertEquals("boom", m.message)
+        }
+    }
+
+    @Test fun decodeGarbage() {
+        assertTrue(Protocol.decode("not json") is ServerMessage.Unknown)
+        assertTrue(Protocol.decode("[1]") is ServerMessage.Unknown)
+        assertTrue(Protocol.decode("""{"type":"weird"}""") is ServerMessage.Unknown)
+    }
+
+    @Test fun urls() {
+        assertEquals("wss://h.ts.net/v1/dictate", Protocol.dictateUrl("wss://h.ts.net"))
+        assertEquals("wss://h.ts.net/v1/dictate", Protocol.dictateUrl(" wss://h.ts.net/ "))
+        assertEquals("wss://h.ts.net/v1/dictate", Protocol.dictateUrl("https://h.ts.net"))
+        assertEquals("wss://h.ts.net/v1/dictate", Protocol.dictateUrl("h.ts.net"))
+        assertEquals("wss://h.ts.net/v1/dictate", Protocol.dictateUrl("wss://h.ts.net/v1/dictate"))
+        assertEquals("ws://10.0.0.1:8765/v1/dictate", Protocol.dictateUrl("ws://10.0.0.1:8765"))
+        assertEquals("https://h.ts.net/health", Protocol.healthUrl("wss://h.ts.net/"))
+        assertEquals("http://10.0.0.1:8765/health", Protocol.healthUrl("ws://10.0.0.1:8765/v1/dictate"))
+        assertNull(Protocol.dictateUrl("  "))
+    }
+}

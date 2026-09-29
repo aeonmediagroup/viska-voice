@@ -1,0 +1,74 @@
+package se.idealvision.viska.voice.audio
+
+import android.annotation.SuppressLint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import kotlin.concurrent.thread
+
+/** Records 16 kHz mono PCM16 and delivers exact 100 ms frames (3200 bytes) on a worker thread. */
+class Recorder(private val onFrame: (ByteArray) -> Unit, private val onError: (String) -> Unit) {
+    @Volatile private var running = false
+    private var worker: Thread? = null
+
+    @SuppressLint("MissingPermission") // caller checks RECORD_AUDIO
+    fun start() {
+        if (running) return
+        running = true
+        worker = thread(name = "viska-recorder", isDaemon = true) { loop() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun loop() {
+        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, FRAME_BYTES * 4),
+            )
+        } catch (e: Exception) {
+            running = false
+            onError("Kunde inte starta mikrofonen"); return
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release(); running = false
+            onError("Mikrofonen kunde inte initieras"); return
+        }
+        try {
+            rec.startRecording()
+            var buf = ByteArray(FRAME_BYTES)
+            var filled = 0
+            while (running) {
+                val n = rec.read(buf, filled, FRAME_BYTES - filled)
+                if (n < 0) { onError("Mikrofonfel ($n)"); break }
+                filled += n
+                if (filled == FRAME_BYTES) {
+                    onFrame(buf)
+                    buf = ByteArray(FRAME_BYTES)
+                    filled = 0
+                }
+            }
+        } catch (t: Throwable) {
+            onError("Mikrofonfel: ${t.message}")
+        } finally {
+            try { rec.stop() } catch (_: Exception) {}
+            rec.release()
+            running = false
+        }
+    }
+
+    fun stop() {
+        running = false
+        val w = worker
+        worker = null
+        if (w != null && w !== Thread.currentThread()) {
+            try { w.join(500) } catch (_: InterruptedException) {}
+        }
+    }
+
+    companion object {
+        const val RATE = 16000
+        const val FRAME_BYTES = 3200
+    }
+}

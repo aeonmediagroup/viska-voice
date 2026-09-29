@@ -1,0 +1,255 @@
+package se.idealvision.viska.voice.session
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import se.idealvision.viska.voice.net.*
+
+class FakeTransport : Transport {
+    class Conn(val url: String, val listener: TransportListener) : Connection {
+        val texts = ArrayList<String>()
+        val binaries = ArrayList<ByteArray>()
+        var closed = false
+        var aborted = false
+        var queued = 0L
+        override fun sendText(text: String): Boolean { texts += text; return true }
+        override fun sendBinary(data: ByteArray): Boolean { binaries += data; return true }
+        override fun queuedBytes() = queued
+        override fun close() { closed = true }
+        override fun abort() { aborted = true }
+        val audioBytes get() = binaries.sumOf { it.size }
+    }
+    val conns = ArrayList<Conn>()
+    override fun open(url: String, token: String, listener: TransportListener): Connection =
+        Conn(url, listener).also { conns += it }
+}
+
+class DictationSessionTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ft = FakeTransport()
+    private val servers = listOf(
+        ServerConfig("A", "wss://a.example", true),
+        ServerConfig("Off", "wss://off.example", false),
+        ServerConfig("B", "wss://b.example", true),
+    )
+    private val cfg = SessionConfig(servers, "tok", "sv", ProofreadMode.INTUITIVE, silenceSeconds = 0.0)
+    private fun session(timeout: Long = 3000, recover: Boolean = false) =
+        DictationSession(ft, scope, connectTimeoutMs = timeout, resultTimeoutMs = 3000, autoRecover = recover, autoRetryDelayMs = 0)
+    private fun frame(n: Int = 3200) = ByteArray(n) { 1 }
+
+    @After fun tearDown() = scope.cancel()
+
+    private val okResult = """{"type":"result","raw":"hej","text":"Hej.","proofread_applied":true,"warning":null,"audio_ms":300,"timings":{"asr_ms":1,"proof_ms":2,"total_ms":3}}"""
+
+    @Test fun framesRecordedBeforeOpenAreFlushedInOrderAfterStart() {
+        val s = session()
+        s.start(cfg)
+        assertEquals("wss://a.example/v1/dictate", ft.conns[0].url)
+        repeat(3) { s.onAudio(frame()) }
+        assertEquals(0, ft.conns[0].binaries.size)
+        ft.conns[0].listener.onOpen()
+        val c = ft.conns[0]
+        assertEquals("""{"type":"start","lang":"sv","proofread":"intuitive","sample_rate":16000}""", c.texts[0])
+        assertEquals(3, c.binaries.size)
+        s.onAudio(frame())
+        assertEquals(4, c.binaries.size)
+        s.stop()
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertEquals("""{"type":"end","proofread":"intuitive"}""", c.texts.last())
+    }
+
+    @Test fun resultFinishesAndClearsBuffer() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"ready"}""")
+        assertEquals(SessionState.Transcribing, s.state.value)
+        ft.conns[0].listener.onText(okResult)
+        val st = s.state.value as SessionState.Done
+        assertEquals("Hej.", st.result.text)
+        assertEquals(0L, s.bufferedBytes)
+        assertTrue(ft.conns[0].closed)
+    }
+
+    @Test fun stopBeforeOpenSendsEverythingAtOnce() {
+        val s = session()
+        s.start(cfg); repeat(2) { s.onAudio(frame()) }; s.stop()
+        assertTrue(ft.conns[0].texts.isEmpty())
+        ft.conns[0].listener.onOpen()
+        val c = ft.conns[0]
+        assertEquals(listOf("start", "end").map { it }, c.texts.map { if (it.contains("start")) "start" else "end" })
+        assertEquals(2, c.binaries.size)
+    }
+
+    @Test fun failureFallsBackToNextEnabledServerResendingFullBuffer() {
+        val s = session()
+        s.start(cfg)
+        repeat(2) { s.onAudio(frame()) }
+        ft.conns[0].listener.onOpen()
+        s.onAudio(frame())
+        s.stop()
+        ft.conns[0].listener.onClosed() // socket drop
+        assertEquals(2, ft.conns.size)
+        assertEquals("wss://b.example/v1/dictate", ft.conns[1].url) // disabled server skipped
+        ft.conns[1].listener.onOpen()
+        val c = ft.conns[1]
+        assertEquals(3, c.binaries.size)
+        assertTrue(c.texts.first().contains("start")); assertTrue(c.texts.last().contains("end"))
+        assertTrue(ft.conns[0].aborted)
+        // stale callbacks from the first connection are ignored
+        ft.conns[0].listener.onText(okResult)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        c.listener.onText(okResult)
+        assertTrue(s.state.value is SessionState.Done)
+    }
+
+    @Test fun serverErrorMessageTriesNextServer() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"not_ready","message":"loading"}""")
+        assertEquals(2, ft.conns.size)
+    }
+
+    @Test fun allFailShowsRetryableErrorAndRetryResendsBuffer() {
+        val s = session()
+        s.start(cfg); repeat(2) { s.onAudio(frame()) }; s.stop()
+        ft.conns[0].listener.onFailure("no route")
+        ft.conns[1].listener.onFailure("401")
+        val e = s.state.value as SessionState.Error
+        assertTrue(e.retryable)
+        assertEquals(6400L, s.bufferedBytes)
+        s.retry()
+        assertEquals(3, ft.conns.size)
+        assertEquals("wss://a.example/v1/dictate", ft.conns[2].url)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        ft.conns[2].listener.onOpen()
+        assertEquals(2, ft.conns[2].binaries.size)
+        assertTrue(ft.conns[2].texts.last().contains("end"))
+        ft.conns[2].listener.onText(okResult)
+        assertTrue(s.state.value is SessionState.Done)
+    }
+
+    @Test fun failureWhileRecordingKeepsRecordingAndErrorsOnStop() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame())
+        ft.conns[0].listener.onFailure("x"); ft.conns[1].listener.onFailure("y")
+        assertEquals(SessionState.Recording, s.state.value)
+        assertTrue(s.connection.value is ConnState.Failed)
+        s.onAudio(frame())
+        s.stop()
+        assertTrue(s.state.value is SessionState.Error)
+        assertEquals(6400L, s.bufferedBytes)
+    }
+
+    @Test fun connectTimeoutMovesToNextServer() {
+        val s = session(timeout = 60)
+        s.start(cfg)
+        val deadline = System.currentTimeMillis() + 3000
+        while (ft.conns.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(2, ft.conns.size)
+        assertEquals("wss://b.example/v1/dictate", ft.conns[1].url)
+    }
+
+    @Test fun cancelSendsCancelDiscardsAndGoesIdle() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen()
+        s.cancel()
+        assertEquals("""{"type":"cancel"}""", ft.conns[0].texts.last())
+        assertTrue(ft.conns[0].closed)
+        assertEquals(SessionState.Idle, s.state.value)
+        assertEquals(0L, s.bufferedBytes)
+    }
+
+    @Test fun emptyAudioErrorIsEmptyResult() {
+        val s = session()
+        s.start(cfg); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"empty_audio","message":"x"}""")
+        assertEquals("", (s.state.value as SessionState.Done).result.text)
+    }
+
+    @Test fun tooLongIsFatal() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"too_long","message":"x"}""")
+        assertFalse((s.state.value as SessionState.Error).retryable)
+        assertEquals(1, ft.conns.size)
+    }
+
+    @Test fun noEnabledServerErrorsOnStop() {
+        val s = session()
+        s.start(cfg.copy(servers = listOf(ServerConfig("x", "wss://x", false))))
+        s.onAudio(frame()); s.stop()
+        assertTrue(s.state.value is SessionState.Error)
+        assertTrue(ft.conns.isEmpty())
+    }
+
+    @Test fun backPressureDefersFlush() {
+        val s = DictationSession(ft, scope, maxQueuedBytes = 100)
+        s.start(cfg); repeat(3) { s.onAudio(frame()) }
+        ft.conns[0].queued = 1000
+        ft.conns[0].listener.onOpen()
+        assertEquals(0, ft.conns[0].binaries.size)
+        ft.conns[0].queued = 0
+        val deadline = System.currentTimeMillis() + 2000
+        while (ft.conns[0].binaries.size < 3 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(3, ft.conns[0].binaries.size)
+    }
+
+    private fun waitFor(cond: () -> Boolean) {
+        val d = System.currentTimeMillis() + 3000
+        while (!cond() && System.currentTimeMillis() < d) Thread.sleep(10)
+    }
+
+    @Test fun setProofreadIsSentWithEndAndOnResend() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen()
+        s.setProofread(ProofreadMode.OFF)
+        s.stop()
+        assertEquals("""{"type":"end","proofread":"off"}""", ft.conns[0].texts.last())
+        ft.conns[0].listener.onClosed()
+        ft.conns[1].listener.onOpen()
+        assertEquals("""{"type":"end","proofread":"off"}""", ft.conns[1].texts.last())
+    }
+
+    @Test fun autoRecoversOnceAfterAllServersFailed() {
+        val s = session(recover = true)
+        s.start(cfg); s.onAudio(frame())
+        ft.conns[0].listener.onFailure("blip"); ft.conns[1].listener.onFailure("blip")
+        assertEquals(SessionState.Recording, s.state.value)
+        s.stop()
+        assertEquals(SessionState.Transcribing, s.state.value)
+        waitFor { ft.conns.size == 3 }
+        assertEquals("wss://a.example/v1/dictate", ft.conns[2].url)
+        ft.conns[2].listener.onFailure("still down"); 
+        waitFor { ft.conns.size == 4 }
+        ft.conns[3].listener.onFailure("still down")
+        assertTrue(s.state.value is SessionState.Error) // only one automatic pass
+        assertEquals(4, ft.conns.size)
+    }
+
+    @Test fun autoRecoverSucceedsOnSecondPass() {
+        val s = session(recover = true)
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onClosed(); ft.conns[1].listener.onFailure("x")
+        waitFor { ft.conns.size == 3 }
+        ft.conns[2].listener.onOpen()
+        assertEquals(1, ft.conns[2].binaries.size)
+        ft.conns[2].listener.onText(okResult)
+        assertTrue(s.state.value is SessionState.Done)
+    }
+
+    @Test fun silenceAutoStops() {
+        val s = session()
+        s.start(cfg.copy(silenceSeconds = 1.0))
+        ft.conns[0].listener.onOpen()
+        fun tone(a: Int) = ByteArray(3200).also { b -> for (i in 0 until 1600) { val v = if (i % 2 == 0) a else -a; b[2*i] = (v and 0xFF).toByte(); b[2*i+1] = (v shr 8).toByte() } }
+        repeat(4) { s.onAudio(tone(30)) }
+        repeat(5) { s.onAudio(tone(8000)) }
+        repeat(10) { s.onAudio(tone(30)) }
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertTrue(ft.conns[0].texts.last().contains("end"))
+    }
+}
