@@ -13,5 +13,6 @@
     <path d="M236 160h40M236 195h40M236 230h40" fill="none" stroke="#17A978" stroke-width="10" stroke-linecap="round"/>
   </g>
   <circle cx="378" cy="366" r="62" fill="#17A978" stroke="#F4FFF9" stroke-width="13"/>
-  <path d="M358 354v24M378 342v48M398 354v24" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="12"/>
+  <path d="M360 362A22 22 0 0 1 382 384M360 344A40 40 0 0 1 400 384" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="12"/>
+  <circle cx="360" cy="384" r="8" fill="#fff"/>
 </svg>
