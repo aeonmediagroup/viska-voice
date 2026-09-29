@@ -42,7 +42,7 @@ apksigner verify --print-certs viska-voice-0.4.0.apk
 Signing certificate SHA-256 fingerprint:
 
 ```
-
+B9:CD:92:B0:92:98:9E:2A:04:3F:6B:06:46:10:7B:69:0C:47:B9:EC:A0:E6:0D:87:B3:5A:AF:A9:FB:FF:C3:EA
 ```
 
 ## FUTO Keyboard setup
