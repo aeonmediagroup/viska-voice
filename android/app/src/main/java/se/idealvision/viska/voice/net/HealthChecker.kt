@@ -3,7 +3,9 @@ package se.idealvision.viska.voice.net
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,6 +22,16 @@ data class HealthResult(
     val proofread: Boolean? = null,
     val error: String? = null,
 )
+
+/** What a host reports on GET /v1/models: model per language and the models currently loaded. */
+data class ModelsInfo(val effective: Map<String, String>, val loaded: List<String>)
+
+sealed interface ModelsResult {
+    data class Ok(val info: ModelsInfo) : ModelsResult
+    /** 404: the old standalone server has no /v1/models. */
+    data object NotAvailable : ModelsResult
+    data class Failed(val error: String) : ModelsResult
+}
 
 class HealthChecker(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -42,7 +54,35 @@ class HealthChecker(
         }
     }
 
+    /** GET {base}/v1/models with the bearer token. Never throws; 404 is [ModelsResult.NotAvailable]. */
+    suspend fun models(serverBase: String, token: String): ModelsResult = withContext(Dispatchers.IO) {
+        val url = Protocol.modelsUrl(serverBase) ?: return@withContext ModelsResult.Failed("Ogiltig adress")
+        try {
+            val req = Request.Builder().url(url).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }.build()
+            client.newCall(req).execute().use { r ->
+                when {
+                    r.code == 404 -> ModelsResult.NotAvailable
+                    r.code == 401 -> ModelsResult.Failed("fel token (401)")
+                    !r.isSuccessful -> ModelsResult.Failed("HTTP ${r.code}")
+                    else -> parseModels(r.body?.string().orEmpty())
+                }
+            }
+        } catch (e: Exception) {
+            ModelsResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
     companion object {
+        fun parseModels(body: String): ModelsResult = try {
+            val o = Json.parseToJsonElement(body) as JsonObject
+            val eff = (o["effective"] as? JsonObject).orEmpty()
+                .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
+            val loaded = (o["loaded"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ModelsResult.Ok(ModelsInfo(eff, loaded))
+        } catch (e: Exception) {
+            ModelsResult.Failed("Ogiltigt svar")
+        }
+
         fun parse(body: String, rtt: Long): HealthResult = try {
             val o = Json.parseToJsonElement(body) as JsonObject
             HealthResult(

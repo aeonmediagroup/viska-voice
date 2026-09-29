@@ -38,6 +38,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,13 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import se.idealvision.viska.voice.net.HealthChecker
-import se.idealvision.viska.voice.net.HealthResult
+import se.idealvision.viska.voice.net.PairingLink
 import se.idealvision.viska.voice.net.ProofreadMode
 import se.idealvision.viska.voice.net.ServerConfig
 import se.idealvision.viska.voice.ui.ViskaTheme
 
 class SettingsActivity : ComponentActivity() {
     private lateinit var micState: androidx.compose.runtime.MutableState<Boolean>
+    private val reload = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,7 +71,7 @@ class SettingsActivity : ComponentActivity() {
                 micState = remember { mutableStateOf(hasMic()) }
                 val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micState.value = it }
                 LaunchedEffect(Unit) { if (autoRequest && !micState.value) launcher.launch(Manifest.permission.RECORD_AUDIO) }
-                SettingsScreen(prefs, micState.value) { launcher.launch(Manifest.permission.RECORD_AUDIO) }
+                key(reload.intValue) { SettingsScreen(prefs, micState.value) { launcher.launch(Manifest.permission.RECORD_AUDIO) } }
             }
         }
     }
@@ -76,6 +79,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::micState.isInitialized) micState.value = hasMic()
+        reload.intValue++ // pick up servers/token saved by PairActivity
     }
 
     private fun hasMic() =
@@ -159,6 +163,15 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                 }
             }
             OutlinedButton(onClick = { servers.add(ServerConfig("", "wss://", true)); saveServers() }) { Text("Lägg till server") }
+            OutlinedButton(onClick = {
+                val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
+                if (PairingLink.parse(clip) == null) {
+                    android.widget.Toast.makeText(ctx, "Urklipp innehåller ingen giltig parkopplingslänk", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(clip!!.trim()), ctx, PairActivity::class.java))
+                }
+            }) { Text("Klistra in parkopplingslänk") }
 
             OutlinedTextField(
                 value = token, onValueChange = { token = it; prefs.token = it },
@@ -228,7 +241,7 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                     scope.launch {
                         val hc = HealthChecker()
                         for (s in servers.filter { it.url.isNotBlank() }) {
-                            results.add(formatHealth(s, hc.check(s.url)))
+                            results.addAll(testConnection(s, prefs.token, hc))
                         }
                         if (results.isEmpty()) results.add("Inga servrar att testa")
                         testing = false
@@ -237,15 +250,5 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
             ) { Text(if (testing) "Testar…" else "Testa anslutning") }
             results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
-    }
-}
-
-private fun formatHealth(s: ServerConfig, r: HealthResult): String {
-    val name = s.label.ifBlank { s.url }
-    return if (r.ok) {
-        "$name: ${r.rttMs} ms · ${if (r.ready) "redo" else "startar (inte redo)"} · ${r.model ?: "?"} · ${r.device ?: "?"}" +
-            when (r.proofread) { true -> " · korrektur på"; false -> " · korrektur av"; null -> "" }
-    } else {
-        "$name: fel – ${r.error ?: "okänt"}"
     }
 }

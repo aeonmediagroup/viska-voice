@@ -178,6 +178,34 @@ class DictationSessionTest {
         assertEquals(1, ft.conns.size)
     }
 
+    @Test fun modelNotInstalledIsFinalKeepsBufferAndRetryUsesSwitchedLanguage() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"model_not_installed","message":"x"}""")
+        val e = s.state.value as SessionState.Error
+        assertEquals("Värden har ingen modell installerad för svenska", e.message)
+        assertTrue(e.retryable)
+        assertEquals(1, ft.conns.size) // no fall-through to the next server
+        assertEquals(3200L, s.bufferedBytes)
+        s.setLang("en")
+        s.retry()
+        assertEquals(2, ft.conns.size)
+        assertEquals("wss://a.example/v1/dictate", ft.conns[1].url)
+        ft.conns[1].listener.onOpen()
+        assertTrue(ft.conns[1].texts[0].contains(""""lang":"en""""))
+        assertEquals(3200, ft.conns[1].audioBytes)
+        assertTrue(ft.conns[1].texts.last().contains(""""type":"end""""))
+        ft.conns[1].listener.onText(okResult)
+        assertTrue(s.state.value is SessionState.Done)
+    }
+
+    @Test fun modelNotInstalledInReplyToEndWithLangOverrideNamesThatLanguage() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.setLang("en"); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"model_not_installed","message":"x"}""")
+        assertEquals("Värden har ingen modell installerad för engelska", (s.state.value as SessionState.Error).message)
+    }
+
     @Test fun noEnabledServerErrorsOnStop() {
         val s = session()
         s.start(cfg.copy(servers = listOf(ServerConfig("x", "wss://x", false))))

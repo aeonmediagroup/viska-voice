@@ -153,6 +153,9 @@ class DictationSession(
         val s = _state.value
         if (s !is SessionState.Error || !s.retryable) return
         teardownLocked()
+        // A language picked with the chip after the failure must reach the host in `start` (the host
+        // may reject the original language already there).
+        langOverride?.let { cfg = cfg.copy(lang = it); langOverride = null }
         ended = true; endSent = false; allFailed = false; autoRetried = true; sent = 0
         _state.value = SessionState.Transcribing
         if (servers.isEmpty()) finalErrorLocked() else connectLocked(0)
@@ -272,6 +275,13 @@ class DictationSession(
                     _state.value = SessionState.Error("Inspelningen är för lång (max 10 minuter)", false)
                     chunks.clear(); bytes = 0
                 }
+                "model_not_installed" -> {
+                    // Final for this host (do not try the next server), but keep the audio: the user can
+                    // switch the language chip and press "Försök igen". Can also arrive while still recording.
+                    val lang = if (endSent) langOverride ?: cfg.lang else cfg.lang
+                    teardownLocked(graceful = true)
+                    _state.value = SessionState.Error("Värden har ingen modell installerad för ${langName(lang)}", true)
+                }
                 else -> failAttemptLocked("${m.code}: ${m.message}")
             }
             else -> Unit // ready / unknown: informational
@@ -319,4 +329,11 @@ class DictationSession(
     private fun finalErrorLocked() {
         _state.value = SessionState.Error("Kunde inte nå någon server: ${lastError ?: "okänt fel"}", true)
     }
+}
+
+private fun langName(code: String) = when (code) {
+    "sv" -> "svenska"
+    "en" -> "engelska"
+    "auto" -> "automatiskt språkval"
+    else -> code
 }

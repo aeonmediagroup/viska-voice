@@ -49,12 +49,13 @@ object Protocol {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun encodeStart(lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE): String =
+    fun encodeStart(lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE, model: String? = null): String =
         buildJsonObject {
             put("type", "start")
             put("lang", lang)
             put("proofread", proofread.wire)
             put("sample_rate", sampleRate)
+            if (model != null) put("model", model)
         }.toString()
 
     /** [proofread] and [lang], when given, override the values from the start message. */
@@ -122,6 +123,9 @@ object Protocol {
         }
         return http.removeSuffix(PATH) + "/health"
     }
+
+    /** HTTP(S) URL for GET /v1/models (host mode) derived from the same base. */
+    fun modelsUrl(base: String): String? = healthUrl(base)?.removeSuffix("/health")?.plus("/v1/models")
 
     private fun normalizeBase(base: String): String? {
         var b = base.trim().trimEnd('/')
