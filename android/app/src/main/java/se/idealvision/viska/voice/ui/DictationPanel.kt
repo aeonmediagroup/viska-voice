@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -147,9 +146,9 @@ private fun RecordingContent(level: Float, audioMs: Long, onStop: () -> Unit) {
             onClick = onStop,
             modifier = Modifier.size(84.dp).semantics { contentDescription = "Stoppa" },
             shape = CircleShape,
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         ) {
-            Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.onPrimary))
         }
     }
 }

@@ -127,6 +127,10 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                     Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) {
                         Text("Öppna tangentbordsinställningar")
                     }
+                    Text("Parkoppla med din dator: skanna QR-koden i Viska på datorn.")
+                    Button(onClick = { ctx.startActivity(Intent(ctx, se.idealvision.viska.voice.scan.ScanActivity::class.java)) }) {
+                        Text("Skanna QR-kod")
+                    }
                     Text(
                         "3. Öppna FUTO Keyboards inställningar → Röstinmatning och slå på " +
                             "\"Disable built-in voice input\". Stäng av andra röstinmatningar, t.ex. " +
@@ -172,6 +176,9 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(clip!!.trim()), ctx, PairActivity::class.java))
                 }
             }) { Text("Klistra in parkopplingslänk") }
+            OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, se.idealvision.viska.voice.scan.ScanActivity::class.java)) }) {
+                Text("Skanna QR-kod")
+            }
 
             OutlinedTextField(
                 value = token, onValueChange = { token = it; prefs.token = it },

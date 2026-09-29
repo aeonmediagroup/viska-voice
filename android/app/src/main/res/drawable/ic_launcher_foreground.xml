@@ -1,15 +1,17 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- microphone capsule -->
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M48,30 a6,6 0 0 1 12,0 v20 a6,6 0 0 1 -12,0 z" />
-    <!-- holder + stand -->
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M40,46 a14,14 0 0 0 28,0 M54,60 v10 M46,70 h16" />
-    <!-- V accent -->
-    <path android:strokeColor="#FF80CBC4" android:strokeWidth="3.5" android:strokeLineCap="round"
-        android:strokeLineJoin="round" android:fillColor="#00000000"
-        android:pathData="M36,76 l18,9 l18,-9" />
+    <!-- The 512-unit brand artwork mapped into the 66dp safe zone (circle diameter 464 -> 66). -->
+    <group android:translateX="17.6" android:translateY="17.6" android:scaleX="0.1422" android:scaleY="0.1422">
+        <group android:translateX="41.2" android:translateY="35.2" android:scaleX="0.8" android:scaleY="0.8">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M92,166h56l108,189 108,-189h56L284,403h-56z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M216,149a40,40 0 0 1 80,0v92a40,40 0 0 1 -80,0z" />
+            <path android:strokeColor="#FF17A978" android:strokeWidth="10" android:strokeLineCap="round"
+                android:pathData="M236,160h40M236,195h40M236,230h40" />
+        </group>
+        <path android:fillColor="#FF17A978" android:strokeColor="#FFF4FFF9" android:strokeWidth="13"
+            android:pathData="M378,366m-62,0a62,62 0 1,0 124,0a62,62 0 1,0 -124,0" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="12" android:strokeLineCap="round"
+            android:pathData="M358,354v24M378,342v48M398,354v24" />
+    </group>
 </vector>

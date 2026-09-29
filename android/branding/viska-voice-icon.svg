@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Viska Voice</title>
+  <defs>
+    <linearGradient id="surface" x1="82" y1="68" x2="430" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#56F3BD"/>
+      <stop offset="1" stop-color="#17A978"/>
+    </linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="232" fill="url(#surface)"/>
+  <g transform="translate(41.2 35.2) scale(.8)">
+    <path d="M92 166h56l108 189 108-189h56L284 403h-56Z" fill="#fff"/>
+    <rect x="216" y="109" width="80" height="172" rx="40" fill="#fff"/>
+    <path d="M236 160h40M236 195h40M236 230h40" fill="none" stroke="#17A978" stroke-width="10" stroke-linecap="round"/>
+  </g>
+  <circle cx="378" cy="366" r="62" fill="#17A978" stroke="#F4FFF9" stroke-width="13"/>
+  <path d="M358 354v24M378 342v48M398 354v24" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="12"/>
+</svg>

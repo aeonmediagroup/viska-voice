@@ -1,4 +1,13 @@
 <resources>
-    <style name="Theme.Viska" parent="android:Theme.Material.Light.NoActionBar" />
-    <style name="Theme.Viska.Dialog" parent="android:Theme.Material.Light.Dialog.NoActionBar" />
+    <style name="Theme.Viska" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#17A978</item>
+        <item name="android:colorAccent">#0B6E4B</item>
+        <item name="android:windowBackground">#EEF1EE</item>
+        <item name="android:statusBarColor">#EEF1EE</item>
+        <item name="android:navigationBarColor">#EEF1EE</item>
+    </style>
+    <style name="Theme.Viska.Dialog" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:colorPrimary">#17A978</item>
+        <item name="android:colorAccent">#0B6E4B</item>
+    </style>
 </resources>
