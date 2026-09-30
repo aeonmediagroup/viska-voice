@@ -17,14 +17,17 @@ import android.view.inputmethod.InputMethodSubtype
  * language at the moment of the mic press.
  *
  * Known limits: it is best-effort. It can be null (first use, after reboot) or stale, and some
- * builds may return our own voice subtype, which is ignored here (mode "voice" or a tag that is not
- * supported). Then we fall back to EditorInfo.hintLocales and finally the default language.
+ * builds may return our own voice subtype, which is ignored here (mode "voice" or equal to our current
+ * subtype). Then we fall back to EditorInfo.hintLocales, then the last used language, then the default.
+ * FUTO Keyboard in practice ends up on "last used".
  */
 object AndroidLanguageSource {
     @Suppress("DEPRECATION")
     fun previousImeTag(ctx: Context): String? = try {
         val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.lastInputMethodSubtype?.takeUnless { it.mode == "voice" }?.let(::tagOf)
+        val last = imm.lastInputMethodSubtype
+        if (last == null) null
+        else LanguageResolver.usableSubtypeTag(tagOf(last), last.mode, isOwnSubtype = last == imm.currentInputMethodSubtype)
     } catch (e: Exception) {
         null
     }

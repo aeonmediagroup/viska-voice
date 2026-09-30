@@ -3,6 +3,7 @@ package se.idealvision.viska.voice.settings
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -11,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,7 +35,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import se.idealvision.viska.voice.lang.LanguageResolver
-import androidx.compose.material3.Slider
+import se.idealvision.viska.voice.session.DictationLimits
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +63,7 @@ import se.idealvision.viska.voice.ui.ViskaTheme
 
 class SettingsActivity : ComponentActivity() {
     private lateinit var micState: androidx.compose.runtime.MutableState<Boolean>
+    private lateinit var notifState: androidx.compose.runtime.MutableState<Boolean>
     private val reload = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,9 +73,22 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             ViskaTheme {
                 micState = remember { mutableStateOf(hasMic()) }
-                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micState.value = it }
+                notifState = remember { mutableStateOf(hasNotif()) }
+                val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifState.value = it }
+                // Notifications (API 33+) are needed for the Stoppa/Avbryt notification during background
+                // recording; dictation still works if they are denied, just without the notification.
+                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                    micState.value = it
+                    if (it && !notifState.value) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
                 LaunchedEffect(Unit) { if (autoRequest && !micState.value) launcher.launch(Manifest.permission.RECORD_AUDIO) }
-                key(reload.intValue) { SettingsScreen(prefs, micState.value) { launcher.launch(Manifest.permission.RECORD_AUDIO) } }
+                key(reload.intValue) {
+                    SettingsScreen(
+                        prefs, micState.value, notifState.value,
+                        requestMic = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
+                        requestNotif = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    )
+                }
             }
         }
     }
@@ -79,20 +96,27 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::micState.isInitialized) micState.value = hasMic()
+        if (::notifState.isInitialized) notifState.value = hasNotif()
         reload.intValue++ // pick up servers/token saved by PairActivity
     }
 
     private fun hasMic() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    private fun hasNotif() = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     companion object {
         const val EXTRA_REQUEST_MIC = "request_mic"
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: () -> Unit) {
+private fun SettingsScreen(
+    prefs: ViskaPrefs, micGranted: Boolean, notifGranted: Boolean,
+    requestMic: () -> Unit, requestNotif: () -> Unit,
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val servers = remember { mutableStateListOf<ServerConfig>().apply { addAll(prefs.servers) } }
@@ -103,6 +127,7 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
     var proof by remember { mutableStateOf(prefs.proofread) }
     var showTimings by remember { mutableStateOf(prefs.showTimings) }
     var silence by remember { mutableStateOf(prefs.silenceSeconds) }
+    var maxMinutes by remember { mutableStateOf(prefs.maxMinutes) }
     val results = remember { mutableStateListOf<String>() }
     var testing by remember { mutableStateOf(false) }
 
@@ -132,6 +157,12 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                     Text("1. Ge Viska Voice tillstånd att använda mikrofonen.")
                     Button(onClick = requestMic, enabled = !micGranted) {
                         Text(if (micGranted) "Mikrofon: tillåten" else "Ge mikrofontillstånd")
+                    }
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        Text("Tillåt notiser så att du kan stoppa eller avbryta en pågående inspelning från notisen.")
+                        Button(onClick = requestNotif, enabled = !notifGranted) {
+                            Text(if (notifGranted) "Notiser: tillåtna" else "Ge notistillstånd")
+                        }
                     }
                     Text("2. Aktivera Viska Voice som inmatningsmetod.")
                     Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) {
@@ -202,11 +233,19 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
 
             HorizontalDivider()
             Text("Språk", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("sv" to "Svenska", "en" to "English", "auto" to "Auto").forEach { (code, name) ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    LanguageResolver.SETTING_LAST to "Senast använda (rekommenderas)",
+                    "sv" to "Svenska", "en" to "Engelska", "auto" to "Auto",
+                ).forEach { (code, name) ->
                     FilterChip(selected = lang == code, onClick = { lang = code; prefs.language = code }, label = { Text(name) })
                 }
             }
+            Text(
+                "Varje diktering börjar på det språk du använde sist, om inte tangentbordet uppger sitt språk " +
+                    "och \"Följ tangentbordets språk\" är på. Språkchipen i inspelningspanelen sparar ditt val.",
+                style = MaterialTheme.typography.bodySmall,
+            )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Följ tangentbordets språk", Modifier.weight(1f))
@@ -214,7 +253,7 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
             }
             Text("Språk som följer tangentbordet", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("sv" to "Svenska", "en" to "English").forEach { (code, name) ->
+                listOf("sv" to "Svenska", "en" to "Engelska").forEach { (code, name) ->
                     FilterChip(
                         selected = code in followLangs, enabled = follow,
                         onClick = {
@@ -237,14 +276,30 @@ private fun SettingsScreen(prefs: ViskaPrefs, micGranted: Boolean, requestMic: (
                 }
             }
 
+            Text("Stoppa efter tystnad", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DictationLimits.SILENCE_OPTIONS.forEach { sec ->
+                    FilterChip(
+                        selected = silence == sec,
+                        onClick = { silence = sec; prefs.silenceSeconds = sec },
+                        label = { Text(if (sec == 0) "Av" else "$sec s") },
+                    )
+                }
+            }
+
+            Text("Maxlängd för en diktering", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DictationLimits.MAX_MINUTES_OPTIONS.forEach { min ->
+                    FilterChip(
+                        selected = maxMinutes == min,
+                        onClick = { maxMinutes = min; prefs.maxMinutes = min },
+                        label = { Text("$min min") },
+                    )
+                }
+            }
             Text(
-                if (silence <= 0f) "Automatiskt stopp vid tystnad: av" else "Automatiskt stopp efter %.1f s tystnad".format(silence),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Slider(
-                value = silence, valueRange = 0f..5f, steps = 9,
-                onValueChange = { silence = it },
-                onValueChangeFinished = { prefs.silenceSeconds = silence },
+                "När tiden är slut stoppas inspelningen och tolkas som om du tryckt Stoppa. Längsta möjliga är 10 minuter (värdens gräns).",
+                style = MaterialTheme.typography.bodySmall,
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {

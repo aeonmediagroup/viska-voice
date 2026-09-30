@@ -19,7 +19,10 @@ import se.idealvision.viska.voice.settings.ViskaPrefs
 
 data class HealthStatus(val label: String?, val rttMs: Long?, val online: Boolean, val checked: Boolean)
 
-/** Glue shared by the IME, the RECOGNIZE_SPEECH activity and the RecognitionService: recorder + session + health. */
+/**
+ * Glue shared by the IME's foreground service, the RECOGNIZE_SPEECH activity and the RecognitionService:
+ * recorder + session + health. The IME path keeps one instance alive in [DictationRuntime].
+ */
 class DictationController(
     context: Context,
     private val scope: CoroutineScope,
@@ -35,8 +38,8 @@ class DictationController(
     private val _health = MutableStateFlow(HealthStatus(null, null, false, false))
     val health: StateFlow<HealthStatus> = _health
 
-    private val _lang = MutableStateFlow(prefs.language)
-    /** Language of the current utterance (shown as a chip; toggling affects this utterance only). */
+    private val _lang = MutableStateFlow(prefs.defaultLanguage())
+    /** Language of the current utterance (shown as a chip). Toggling it is remembered as "last used". */
     val lang: StateFlow<String> = _lang
 
     /** Languages the chip may toggle between. */
@@ -46,6 +49,7 @@ class DictationController(
         val next = LanguageResolver.toggle(_lang.value, supportedLangs)
         if (next == _lang.value) return
         _lang.value = next
+        prefs.rememberLanguage(next)
         session.setLang(next)
     }
 

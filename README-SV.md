@@ -35,8 +35,8 @@ Serverlistan är tom från början; inget är förkonfigurerat.
 ### Kontrollera nedladdningen
 
 ```
-sha256sum -c viska-voice-0.4.1.apk.sha256
-apksigner verify --print-certs viska-voice-0.4.1.apk
+sha256sum -c viska-voice-0.5.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.5.0.apk
 ```
 
 Signeringscertifikatets SHA-256-fingeravtryck:
@@ -52,8 +52,31 @@ B9:CD:92:B0:92:98:9E:2A:04:3F:6B:06:46:10:7B:69:0C:47:B9:EC:A0:E6:0D:87:B3:5A:AF
    Skärmtangentbord. FUTO väljer den första röstmetoden den hittar.
 3. Tryck på mikrofonknappen i FUTO för att starta Viska Voice.
 
-Känd begränsning: språket du väljer med FUTO:s jordglob syns inte för andra appar, så Viska Voice
-kan inte följa det. Använd SV/EN-knappen i Viska Voice-panelen för att byta språk.
+Språk: FUTO håller språket från jordglobsknappen för sig själv, så Viska Voice kommer ihåg vilket
+språk du använde sist. Varje diktering börjar på det språket; tryck på SV/EN-knappen i panelen för
+att byta (även under inspelning) så sparas valet till nästa gång. Om ett tangentbord uppger sitt
+språk och "Följ tangentbordets språk" är på gäller det i stället. Inställningar, "Språk":
+"Senast använda" (rekommenderas), Svenska, Engelska eller Auto.
+
+## Inspelning i bakgrunden
+
+När en inspelning väl har startat fortsätter den när du trycker någon annanstans, när tangentbordet
+göms och när skärmen släcks. Medan den pågår visas en notis "Viska spelar in – 00:42" med knapparna
+"Stoppa" och "Avbryt" ("Viska tolkar…" medan den tolkas). Bara Stoppa, Avbryt, tystnadsstoppet
+eller maxlängden avslutar den. Är textfältet fortfarande det aktiva skrivs texten dit; annars
+kopieras den till urklipp (markerad som känslig) med en notis, så ingen text går förlorad. Ett
+telefonsamtal stoppar och tolkar inspelningen.
+
+Detta kräver behörigheterna Förgrundstjänst (mikrofon), Notiser (Android 13+; utan den fungerar
+inspelningen men det finns ingen notis med Stoppa/Avbryt) och Wake lock (hålls bara under inspelning
+och tolkning, högst 11 minuter).
+
+## Inställningar för längd
+
+- "Stoppa efter tystnad": Av, 2, 3, 5, 10, 20 eller 30 s (standard 2 s).
+- "Maxlängd för en diktering": 1, 2, 5 eller 10 min (standard 10). Återstående tid visas i panelen
+  och i notisen under de sista 30 sekunderna. När tiden är slut stoppas och tolkas inspelningen som
+  vid Stoppa. 10 minuter är värdens gräns; appen stoppar vid 599,5 s för att hålla sig under den.
 
 ## Bygg från källkod
 

@@ -34,16 +34,14 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import se.idealvision.viska.voice.lang.AndroidLanguageSource
 import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.net.DictationResult
-import se.idealvision.viska.voice.session.DictationController
+import se.idealvision.viska.voice.service.DictationForegroundService
+import se.idealvision.viska.voice.session.DictationRuntime
+import se.idealvision.viska.voice.session.FieldTarget
+import se.idealvision.viska.voice.session.ResultSink
 import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.settings.SettingsActivity
 import se.idealvision.viska.voice.text.TextInsertion
@@ -64,20 +62,39 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     override val viewModelStore: ViewModelStore get() = store
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private lateinit var controller: DictationController
+    private lateinit var runtime: DictationRuntime
+    private val controller get() = runtime.controller
     private val needsPermission = MutableStateFlow(false)
-    private var sessionField: Pair<String?, Int>? = null
+
+    /** Where a finished dictation goes when the IME is bound to the field it was started in. */
+    private val sink = object : ResultSink {
+        override fun currentField(): FieldTarget? {
+            if (currentInputConnection == null) return null
+            return currentInputEditorInfo?.let { FieldTarget(it.packageName, it.fieldId) }
+        }
+
+        override fun commit(text: String, result: DictationResult): Boolean {
+            val ic = currentInputConnection ?: return false
+            val toInsert = TextInsertion.prepare(text, ic.getTextBeforeCursor(4, 0))
+            if (toInsert.isEmpty()) return true
+            ic.beginBatchEdit()
+            val ok = ic.commitText(toInsert, 1)
+            ic.endBatchEdit()
+            if (ok) resultNote(result)?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_SHORT).show() }
+            return ok
+        }
+
+        override fun isPanelVisible() = isInputViewShown
+        override fun switchBack() = this@VoiceImeService.switchBack()
+    }
 
     override fun onCreate() {
         super.onCreate()
         savedStateController.performAttach()
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
-        controller = DictationController(this, scope)
-        scope.launch {
-            controller.session.state.collect { s -> if (s is SessionState.Done) onResult(s.result) }
-        }
+        runtime = DictationRuntime.get(this)
+        runtime.coordinator.sink = sink
     }
 
     override fun onCreateInputView(): View {
@@ -104,58 +121,43 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        val field = info?.let { it.packageName to it.fieldId }
-        if (restarting && controller.isBusy()) return
-        // View re-shown while a hidden-view transcription is pending in this same field: keep waiting.
-        if (controller.session.state.value == SessionState.Transcribing && field == sessionField) return
+        val coordinator = runtime.coordinator
+        // A running (or retryable) dictation is never restarted: the panel just shows its live state.
+        if (coordinator.isActive()) { needsPermission.value = false; return }
         if (!controller.hasMicPermission()) {
             needsPermission.value = true
             return
         }
         needsPermission.value = false
-        sessionField = field
+        val supported = LanguageResolver.parseSupported(controller.prefs.followLanguages)
         val lang = LanguageResolver.resolve(
             previousImeTag = AndroidLanguageSource.previousImeTag(this),
             hintTags = AndroidLanguageSource.hintTags(info),
-            defaultLang = controller.prefs.language,
-            supported = LanguageResolver.parseSupported(controller.prefs.followLanguages),
+            lastUsed = controller.prefs.lastLanguage,
+            languageSetting = controller.prefs.language,
+            supported = supported,
             follow = controller.prefs.followKeyboard,
         )
-        controller.begin { it.copy(lang = lang) }
+        coordinator.onPanelShown(info?.let { FieldTarget(it.packageName, it.fieldId) }) {
+            controller.prefs.rememberLanguage(lang)
+            try {
+                DictationForegroundService.start(applicationContext, lang)
+            } catch (e: Exception) {
+                controller.session.failToStart("Kunde inte starta inspelning (${e.javaClass.simpleName})")
+                coordinator.startHandled()
+            }
+        }
     }
 
-    override fun onFinishInputView(finishingInput: Boolean) {
-        super.onFinishInputView(finishingInput)
-        // Only the view was hidden while transcribing: keep going, result is committed if the field is unchanged.
-        if (!finishingInput && controller.session.state.value == SessionState.Transcribing) return
-        controller.cancel()
-    }
+    // Deliberately no onFinishInputView/onFinishInput handling: hiding the window (tap elsewhere,
+    // screen off) must not end a recording. Only Stoppa, Avbryt, silence and max length do.
 
     override fun onDestroy() {
-        controller.cancel()
-        scope.cancel()
+        // The recording lives in the foreground service; without the IME the result goes to the clipboard.
+        if (runtime.coordinator.sink === sink) runtime.coordinator.sink = null
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         store.clear()
         super.onDestroy()
-    }
-
-    private fun onResult(r: DictationResult) {
-        val ic = currentInputConnection
-        val cur = currentInputEditorInfo?.let { it.packageName to it.fieldId }
-        val sameField = cur != null && cur == sessionField
-        if (ic != null && sameField && r.text.isNotBlank()) {
-            val toInsert = TextInsertion.prepare(r.text, ic.getTextBeforeCursor(4, 0))
-            if (toInsert.isNotEmpty()) {
-                ic.beginBatchEdit()
-                ic.commitText(toInsert, 1)
-                ic.endBatchEdit()
-            }
-        }
-        val note = resultNote(r)
-        controller.session.reset()
-        controller.end()
-        if (note != null) Toast.makeText(applicationContext, note, Toast.LENGTH_SHORT).show()
-        switchBack()
     }
 
     private fun resultNote(r: DictationResult): String? {
@@ -175,7 +177,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
 
     private fun cancelAndSwitchBack() {
-        controller.cancel()
+        controller.cancel() // the foreground service notices Idle and ends itself
         switchBack()
     }
 

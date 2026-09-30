@@ -23,6 +23,8 @@ data class SessionConfig(
     val proofread: ProofreadMode = ProofreadMode.INTUITIVE,
     /** 0 disables silence auto-stop. */
     val silenceSeconds: Double = 2.0,
+    /** Longest utterance in seconds; capped at 599.5 s (see [DictationLimits]). Reaching it acts like Stop. */
+    val maxAudioSeconds: Double = DictationLimits.HOST_LIMIT_SECONDS,
 )
 
 sealed interface SessionState {
@@ -65,6 +67,9 @@ class DictationSession(
     val connection: StateFlow<ConnState> = _conn
     val level: StateFlow<Float> = _level
     val audioMs: StateFlow<Long> = _audioMs
+    private val _maxMs = MutableStateFlow(0L)
+    /** Length limit of the current utterance in ms (for the countdown). */
+    val maxMs: StateFlow<Long> = _maxMs
 
     private var cfg = SessionConfig(emptyList(), "")
     /** Language chosen by the user after recording began; sent with `end` only when set. */
@@ -83,6 +88,7 @@ class DictationSession(
     private var autoRetried = false
     private var lastError: String? = null
     private var detector = SilenceDetector(0)
+    private var maxBytes = DictationLimits.maxBytes(DictationLimits.HOST_LIMIT_SECONDS)
     private var timeoutJob: Job? = null
     private var pumpJob: Job? = null
 
@@ -97,6 +103,8 @@ class DictationSession(
         chunks.clear(); bytes = 0; sent = 0
         ended = false; endSent = false; allFailed = false; autoRetried = false; lastError = null
         detector = SilenceDetector((config.silenceSeconds * 1000).toLong())
+        maxBytes = DictationLimits.maxBytes(config.maxAudioSeconds)
+        _maxMs.value = maxBytes / (DictationLimits.BYTES_PER_SECOND / 1000)
         _audioMs.value = 0; _level.value = 0f
         _state.value = SessionState.Recording
         if (servers.isEmpty()) {
@@ -107,15 +115,20 @@ class DictationSession(
     }
 
     /** Push one PCM16 frame. Safe from the recorder thread. */
-    fun onAudio(frame: ByteArray): Unit = synchronized(lock) {
+    fun onAudio(input: ByteArray): Unit = synchronized(lock) {
         if (_state.value != SessionState.Recording) return
-        chunks.add(frame)
-        bytes += frame.size
-        _audioMs.value = bytes / 32
-        val silent = detector.onFrame(frame)
+        // Never exceed the byte budget (max length, and always below the host's 600 s limit).
+        val room = (maxBytes - bytes).toInt().coerceAtLeast(0) and 1.inv()
+        val frame = if (input.size > room) input.copyOf(room) else input
+        if (frame.isNotEmpty()) {
+            chunks.add(frame)
+            bytes += frame.size
+            _audioMs.value = bytes / 32
+        }
+        val silent = frame.isNotEmpty() && detector.onFrame(frame)
         _level.value = SilenceDetector.level(detector.lastRms)
         if (open) pumpLocked()
-        if (silent) stopLocked()
+        if (silent || bytes >= maxBytes - 1) stopLocked() // -1: tolerate one odd byte
     }
 
     /** Change Rå/Intuitiv for the current utterance; sent with `end` (also on resends). */
@@ -167,6 +180,11 @@ class DictationSession(
         teardownLocked()
         _state.value = SessionState.Error(message, retryable && bytes > 0)
         if (retryable && bytes > 0) { ended = true; allFailed = true }
+    }
+
+    /** The dictation could not even be started (e.g. the foreground service was refused). */
+    fun failToStart(message: String) = synchronized(lock) {
+        if (_state.value == SessionState.Idle) _state.value = SessionState.Error(message, false)
     }
 
     /** Back to Idle after the result has been consumed. */
@@ -245,7 +263,12 @@ class DictationSession(
                 if (pumpJob?.isActive != true) {
                     pumpJob = scope.launch {
                         delay(100)
-                        synchronized(lock) { if (myGen == gen && open) pumpLocked() }
+                        synchronized(lock) {
+                            // Clear first: pumpLocked must be able to schedule the next poll when the
+                            // socket is still backed up (large buffers, e.g. a 10-minute resend).
+                            pumpJob = null
+                            if (myGen == gen && open) pumpLocked()
+                        }
                     }
                 }
                 return
@@ -258,7 +281,8 @@ class DictationSession(
             if (!c.sendText(Protocol.encodeEnd(cfg.proofread, langOverride))) { failAttemptLocked("Kunde inte skicka slut"); return }
             timeoutJob?.cancel()
             timeoutJob = scope.launch {
-                delay(resultTimeoutMs)
+                // Long dictations need longer on the host: allow +25 % of the audio duration.
+                delay(resultTimeoutMs + bytes / 32 / 4)
                 synchronized(lock) { if (myGen == gen) failAttemptLocked("Timeout: inget svar från servern") }
             }
         }

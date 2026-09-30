@@ -12,9 +12,8 @@
     <rect x="216" y="109" width="80" height="172" rx="40" fill="#fff"/>
     <path d="M236 160h40M236 195h40M236 230h40" fill="none" stroke="#17A978" stroke-width="10" stroke-linecap="round"/>
   </g>
-  <circle cx="376" cy="364" r="67" fill="#17A978" stroke="#F4FFF9" stroke-width="13"/>
-  <g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M348 349H404M391 336L404 349L391 362"/>
-    <path d="M404 379H348M361 366L348 379L361 392"/>
+  <g fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M344 347H408M393 332L408 347L393 362"/>
+    <path d="M408 381H344M359 366L344 381L359 396"/>
   </g>
 </svg>

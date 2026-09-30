@@ -18,26 +18,57 @@ class LanguageResolverTest {
         assertNull(LanguageResolver.normalize("en", listOf("sv")))
     }
 
-    @Test fun deFallsBackToDefault() {
-        assertEquals("sv", LanguageResolver.resolve("de", listOf("fr"), "sv", both, true))
-        assertEquals("sv", LanguageResolver.resolve(null, emptyList(), "sv", both, true))
-    }
+    private fun resolve(
+        prev: String? = null, hints: List<String> = emptyList(), last: String? = null,
+        setting: String = "last", supported: List<String> = both, follow: Boolean = true,
+    ) = LanguageResolver.resolve(prev, hints, last, setting, supported, follow)
 
-    @Test fun precedence() {
-        assertEquals("en", LanguageResolver.resolve("en_US", listOf("sv-SE"), "sv", both, true))
-        assertEquals("sv", LanguageResolver.resolve("sv", listOf("en"), "en", both, true))
+    @Test fun keyboardSignalBeatsLastUsed() {
+        assertEquals("en", resolve(prev = "en_US", hints = listOf("sv-SE"), last = "sv"))
+        assertEquals("sv", resolve(prev = "sv", hints = listOf("en"), last = "en"))
         // unsupported previous IME language falls through to the hint
-        assertEquals("en", LanguageResolver.resolve("de", listOf("fr", "en-GB"), "sv", both, true))
-        // no signals: default
-        assertEquals("en", LanguageResolver.resolve(null, emptyList(), "en", both, true))
+        assertEquals("en", resolve(prev = "de", hints = listOf("fr", "en-GB"), last = "sv"))
     }
 
-    @Test fun followOffAlwaysDefault() {
-        assertEquals("sv", LanguageResolver.resolve("en_US", listOf("en"), "sv", both, false))
+    @Test fun futoCaseNullOrOwnSubtypeLandsOnLastUsed() {
+        // FUTO keeps its language private: no previous subtype, no hint -> last used
+        assertEquals("en", resolve(prev = null, last = "en"))
+        // our own voice subtype (sv_SE, mode voice) must not count as a keyboard signal
+        val own = LanguageResolver.usableSubtypeTag("sv_SE", "voice", isOwnSubtype = false)
+        assertNull(own)
+        assertEquals("en", resolve(prev = own, last = "en"))
+        assertNull(LanguageResolver.usableSubtypeTag("sv_SE", "keyboard", isOwnSubtype = true))
+        assertEquals("en_US", LanguageResolver.usableSubtypeTag("en_US", "keyboard", isOwnSubtype = false))
+        assertNull(LanguageResolver.usableSubtypeTag("", "keyboard", isOwnSubtype = false))
+    }
+
+    @Test fun unsupportedSignalFallsThroughToLastUsed() {
+        assertEquals("en", resolve(prev = "de", hints = listOf("fr"), last = "en"))
+    }
+
+    @Test fun noLastUsedFallsBackToSwedish() {
+        assertEquals("sv", resolve())
+        assertEquals("sv", resolve(last = "garbage"))
+        // a remembered language that is no longer supported is not used
+        assertEquals("sv", resolve(last = "en", supported = listOf("sv")))
+    }
+
+    @Test fun followOffIgnoresKeyboardButKeepsLastUsed() {
+        assertEquals("en", resolve(prev = "sv", hints = listOf("sv"), last = "en", follow = false))
+        assertEquals("sv", resolve(prev = "en_US", hints = listOf("en"), last = null, follow = false))
+    }
+
+    @Test fun fixedSettingsIgnoreLastUsed() {
+        assertEquals("sv", resolve(last = "en", setting = "sv"))
+        assertEquals("en", resolve(last = "sv", setting = "en"))
+        assertEquals("auto", resolve(last = "sv", setting = "auto"))
+        // ...but a keyboard signal still wins while following
+        assertEquals("en", resolve(prev = "en_US", setting = "sv"))
+        assertEquals("sv", resolve(setting = "bogus", last = "en"))
     }
 
     @Test fun supportedSettingRestrictsChoices() {
-        assertEquals("sv", LanguageResolver.resolve("en_US", emptyList(), "sv", listOf("sv"), true))
+        assertEquals("sv", resolve(prev = "en_US", supported = listOf("sv")))
     }
 
     @Test fun parseSupported() {

@@ -15,9 +15,10 @@ class FakeTransport : Transport {
         val binaries = ArrayList<ByteArray>()
         var closed = false
         var aborted = false
-        var queued = 0L
+        @Volatile var queued = 0L
+        var onBinary: ((ByteArray) -> Unit)? = null
         override fun sendText(text: String): Boolean { texts += text; return true }
-        override fun sendBinary(data: ByteArray): Boolean { binaries += data; return true }
+        override fun sendBinary(data: ByteArray): Boolean { binaries += data; onBinary?.invoke(data); return true }
         override fun queuedBytes() = queued
         override fun close() { closed = true }
         override fun abort() { aborted = true }
@@ -279,5 +280,83 @@ class DictationSessionTest {
         repeat(10) { s.onAudio(tone(30)) }
         assertEquals(SessionState.Transcribing, s.state.value)
         assertTrue(ft.conns[0].texts.last().contains("end"))
+    }
+
+    // ---- max length / 10-minute dictation ----
+
+    private val hostLimitBytes = 600 * 32_000L
+
+    @Test fun tenMinutesStopsBelowHostLimitAndSendsEverythingWithBackPressure() {
+        val s = DictationSession(ft, scope, resultTimeoutMs = 60_000, autoRecover = false)
+        s.start(cfg.copy(maxAudioSeconds = 600.0))
+        assertEquals(599_500L, s.maxMs.value)
+        val c = ft.conns[0]
+        // Slow socket: every send adds to the queue, a "network" thread drains 4 MB per 10 ms.
+        var maxQueued = 0L
+        c.onBinary = { c.queued += it.size; if (c.queued > maxQueued) maxQueued = c.queued }
+        val drain = Thread {
+            while (!Thread.currentThread().isInterrupted) {
+                c.queued = maxOf(0L, c.queued - 4_000_000)
+                try { Thread.sleep(10) } catch (_: InterruptedException) { return@Thread }
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            // The connection is not open yet (host slow): record the whole 10 minutes in 100 frames of ~192 kB.
+            val frame = ByteArray(191_840)
+            repeat(100) { s.onAudio(frame) }
+            // Max length reached: behaves like Stop, never like a discard.
+            assertEquals(SessionState.Transcribing, s.state.value)
+            assertEquals(19_184_000L, s.bufferedBytes)
+            assertTrue("must stay below the host limit", s.bufferedBytes < hostLimitBytes)
+            c.listener.onOpen()
+            waitFor { c.texts.lastOrNull()?.contains("\"end\"") == true }
+            assertEquals(19_184_000, c.audioBytes)
+            assertTrue("start + end sent", c.texts.first().contains("start") && c.texts.last().contains("end"))
+            // Back-pressure held the queue near the 2 MB threshold (plus at most one frame).
+            assertTrue("queue peaked at $maxQueued", maxQueued <= 2_000_000 + frame.size)
+        } finally { drain.interrupt() }
+    }
+
+    @Test fun lastFrameIsTrimmedSoTheLimitIsNeverExceeded() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 1.0)) // 32 000 bytes
+        ft.conns[0].listener.onOpen()
+        s.onAudio(ByteArray(20_000))
+        assertEquals(SessionState.Recording, s.state.value)
+        s.onAudio(ByteArray(20_000)) // only 12 000 bytes of budget left: trimmed
+        assertEquals(32_000L, s.bufferedBytes)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        s.onAudio(ByteArray(3200)) // ignored after the stop
+        assertEquals(32_000L, s.bufferedBytes)
+        assertTrue(ft.conns[0].texts.last().contains("end"))
+    }
+
+    @Test fun userMaxBelowHostLimitStopsAtThatLength() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 60.0))
+        assertEquals(60_000L, s.maxMs.value)
+        repeat(599) { s.onAudio(frame()) }
+        assertEquals(SessionState.Recording, s.state.value)
+        s.onAudio(frame())
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertEquals(1_920_000L, s.bufferedBytes)
+    }
+
+    @Test fun silenceOffNeverStopsOnSilence() {
+        val s = session()
+        s.start(cfg.copy(silenceSeconds = 0.0))
+        fun tone(a: Int) = ByteArray(3200).also { b -> for (i in 0 until 1600) { val v = if (i % 2 == 0) a else -a; b[2*i] = (v and 0xFF).toByte(); b[2*i+1] = (v shr 8).toByte() } }
+        repeat(4) { s.onAudio(tone(30)) }
+        repeat(5) { s.onAudio(tone(8000)) }
+        repeat(400) { s.onAudio(tone(30)) } // 40 s of silence after speech
+        assertEquals(SessionState.Recording, s.state.value)
+    }
+
+    @Test fun chipLanguageChosenMidRecordingIsSentWithEnd() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen()
+        s.setLang("en")
+        s.stop()
+        assertEquals("""{"type":"end","proofread":"intuitive","lang":"en"}""", ft.conns[0].texts.last())
     }
 }

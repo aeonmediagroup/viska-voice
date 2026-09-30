@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import se.idealvision.viska.voice.net.ProofreadMode
 import se.idealvision.viska.voice.session.ConnState
 import se.idealvision.viska.voice.session.DictationController
+import se.idealvision.viska.voice.session.DictationLimits
 import se.idealvision.viska.voice.session.SessionState
 
 fun formatTimer(ms: Long): String {
@@ -69,6 +70,7 @@ fun DictationPanel(
     val conn by controller.session.connection.collectAsState()
     val level by controller.session.level.collectAsState()
     val audioMs by controller.session.audioMs.collectAsState()
+    val maxMs by controller.session.maxMs.collectAsState()
     val health by controller.health.collectAsState()
     val lang by controller.lang.collectAsState()
     var mode by remember { mutableStateOf(controller.prefs.proofread) }
@@ -88,7 +90,7 @@ fun DictationPanel(
                         onClick = controller::toggleLang,
                         label = { Text(lang.uppercase(), fontSize = 13.sp) },
                         modifier = Modifier.padding(end = 8.dp).semantics {
-                            contentDescription = "Språk ${lang.uppercase()}, tryck för att byta för den här inspelningen"
+                            contentDescription = "Språk ${lang.uppercase()}, tryck för att byta, valet kommer ihåg till nästa gång"
                         },
                     )
                 }
@@ -106,7 +108,7 @@ fun DictationPanel(
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (val s = state) {
-                    SessionState.Recording -> RecordingContent(level, audioMs, onStop = controller::stop)
+                    SessionState.Recording -> RecordingContent(level, audioMs, DictationLimits.warnSeconds(audioMs, maxMs), onStop = controller::stop)
                     SessionState.Transcribing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(48.dp))
                         Spacer(Modifier.height(10.dp))
@@ -132,7 +134,7 @@ fun DictationPanel(
 }
 
 @Composable
-private fun RecordingContent(level: Float, audioMs: Long, onStop: () -> Unit) {
+private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?, onStop: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         LevelMeter(level, Modifier.fillMaxWidth(0.8f).height(10.dp))
         Spacer(Modifier.height(6.dp))
@@ -141,6 +143,13 @@ private fun RecordingContent(level: Float, audioMs: Long, onStop: () -> Unit) {
             fontSize = 20.sp, fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurface,
         )
+        if (remainingSeconds != null) {
+            Text(
+                DictationLimits.formatRemaining(remainingSeconds),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = onStop,

@@ -35,8 +35,8 @@ The server list starts empty; nothing is preconfigured.
 ### Verify the download
 
 ```
-sha256sum -c viska-voice-0.4.1.apk.sha256
-apksigner verify --print-certs viska-voice-0.4.1.apk
+sha256sum -c viska-voice-0.5.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.5.0.apk
 ```
 
 Signing certificate SHA-256 fingerprint:
@@ -52,8 +52,31 @@ B9:CD:92:B0:92:98:9E:2A:04:3F:6B:06:46:10:7B:69:0C:47:B9:EC:A0:E6:0D:87:B3:5A:AF
    On-screen keyboard. FUTO picks the first voice method it finds.
 3. Tap the microphone key in FUTO to start Viska Voice.
 
-Known limitation: the language selected with FUTO's globe key is not visible to other apps, so
-Viska Voice cannot follow it. Use the SV/EN chip in the Viska Voice panel to switch language.
+Language: FUTO keeps its globe-key language private, so Viska Voice remembers the language you
+used last. Every dictation starts in that language; tap the SV/EN chip in the panel to switch (also
+while recording) and the choice is kept for next time. If a keyboard does report its language and
+"Följ tangentbordets språk" is on, that wins. Settings, "Språk": "Senast använda" (recommended),
+Svenska, Engelska or Auto.
+
+## Background recording
+
+Once a recording has started it keeps running when you tap elsewhere, when the keyboard is
+hidden and when the screen turns off. A notification "Viska spelar in – 00:42" with the actions
+"Stoppa" and "Avbryt" is shown while it runs ("Viska tolkar…" while transcribing). Only Stoppa,
+Avbryt, the silence stop or the maximum length ends it. If the text field is still the active one
+the text is typed there; otherwise it is copied to the clipboard (marked sensitive) with a
+notification, so no text is lost. A phone call stops and transcribes the recording.
+
+This needs the permissions Foreground service (microphone), Notifications (Android 13+; without
+it the recording still works, but there is no notification with Stoppa/Avbryt) and Wake lock (held
+only while recording or transcribing, at most 11 minutes).
+
+## Settings for length
+
+- "Stoppa efter tystnad": Av, 2, 3, 5, 10, 20 or 30 s (default 2 s).
+- "Maxlängd för en diktering": 1, 2, 5 or 10 min (default 10). The remaining time is shown in the
+  panel and the notification during the last 30 seconds. At the limit the recording is stopped and
+  transcribed like Stoppa. 10 minutes is the host's limit; the app stops at 599.5 s to stay below it.
 
 ## Build from source
 
