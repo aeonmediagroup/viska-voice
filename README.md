@@ -35,8 +35,8 @@ The server list starts empty; nothing is preconfigured.
 ### Verify the download
 
 ```
-sha256sum -c viska-voice-0.4.0.apk.sha256
-apksigner verify --print-certs viska-voice-0.4.0.apk
+sha256sum -c viska-voice-0.4.1.apk.sha256
+apksigner verify --print-certs viska-voice-0.4.1.apk
 ```
 
 Signing certificate SHA-256 fingerprint:

@@ -10,10 +10,10 @@
                 android:pathData="M236,160h40M236,195h40M236,230h40" />
         </group>
         <path android:fillColor="#FF17A978" android:strokeColor="#FFF4FFF9" android:strokeWidth="13"
-            android:pathData="M378,366m-62,0a62,62 0 1,0 124,0a62,62 0 1,0 -124,0" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="12" android:strokeLineCap="round"
-            android:pathData="M360,362A22,22 0 0 1 382,384M360,344A40,40 0 0 1 400,384" />
-        <path android:fillColor="#FFFFFFFF"
-            android:pathData="M360,384m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0" />
+            android:pathData="M376,364m-67,0a67,67 0 1,0 134,0a67,67 0 1,0 -134,0" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M348,349H404M391,336L404,349L391,362" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M404,379H348M361,366L348,379L361,392" />
     </group>
 </vector>

@@ -35,8 +35,8 @@ Serverlistan är tom från början; inget är förkonfigurerat.
 ### Kontrollera nedladdningen
 
 ```
-sha256sum -c viska-voice-0.4.0.apk.sha256
-apksigner verify --print-certs viska-voice-0.4.0.apk
+sha256sum -c viska-voice-0.4.1.apk.sha256
+apksigner verify --print-certs viska-voice-0.4.1.apk
 ```
 
 Signeringscertifikatets SHA-256-fingeravtryck:
