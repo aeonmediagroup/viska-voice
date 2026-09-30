@@ -100,6 +100,8 @@ object DictationNotifications {
         NotificationManagerCompat.from(ctx).notify(ID_RESULT, n)
     }
 
+    fun cancelOngoing(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(ID_ONGOING)
+
     @SuppressLint("MissingPermission")
     fun update(ctx: Context, n: Notification) {
         if (canNotify(ctx)) NotificationManagerCompat.from(ctx).notify(ID_ONGOING, n)

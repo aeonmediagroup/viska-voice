@@ -308,6 +308,20 @@ private fun SettingsScreen(
             }
 
             HorizontalDivider()
+            Text("Diagnostik", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Visar hur inspelningen startades på den här enheten. Innehåller enhetsmodell och felmeddelanden, " +
+                    "aldrig token, servrar eller dikterad text.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                remember { se.idealvision.viska.voice.diag.AppDiagnostics.report(ctx) },
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            )
+            OutlinedButton(onClick = { se.idealvision.viska.voice.ui.copyDiagnostics(ctx) }) { Text("Kopiera diagnostik") }
+
+            HorizontalDivider()
             Text(LegalText.PRIVACY_TITLE, style = MaterialTheme.typography.titleMedium)
             Text(LegalText.PRIVACY)
             OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, AboutActivity::class.java)) }) {

@@ -38,7 +38,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.StateFlow
+import se.idealvision.viska.voice.diag.AppDiagnostics
 import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.session.HostPath
 import se.idealvision.viska.voice.session.ConnState
 import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.DictationLimits
@@ -65,7 +68,11 @@ fun DictationPanel(
     controller: DictationController,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Which host runs the dictation; a notice is shown while it is the IME-only fallback. */
+    hostActive: StateFlow<HostPath?>? = null,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val host by (hostActive ?: remember { kotlinx.coroutines.flow.MutableStateFlow<HostPath?>(null) }).collectAsState()
     val state by controller.session.state.collectAsState()
     val conn by controller.session.connection.collectAsState()
     val level by controller.session.level.collectAsState()
@@ -106,6 +113,13 @@ fun DictationPanel(
                     }
                 }
             }
+            if (host == HostPath.IME_DIRECT && (state == SessionState.Recording || state == SessionState.Transcribing)) {
+                Text(
+                    "Bakgrundsinspelning ej tillgänglig – håll tangentbordet öppet",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (val s = state) {
                     SessionState.Recording -> RecordingContent(level, audioMs, DictationLimits.warnSeconds(audioMs, maxMs), onStop = controller::stop)
@@ -120,7 +134,10 @@ fun DictationPanel(
                             style = MaterialTheme.typography.bodyMedium, maxLines = 4,
                         )
                         Spacer(Modifier.height(10.dp))
-                        if (s.retryable) Button(onClick = controller::retry) { Text("Försök igen") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (s.retryable) Button(onClick = controller::retry) { Text("Försök igen") }
+                            TextButton(onClick = { copyDiagnostics(ctx, s.message) }) { Text("Kopiera felinfo") }
+                        }
                     }
                     is SessionState.Done -> Text("Klart", style = MaterialTheme.typography.titleMedium)
                     SessionState.Idle -> Text("Startar…", style = MaterialTheme.typography.titleMedium)
@@ -131,6 +148,13 @@ fun DictationPanel(
             }
         }
     }
+}
+
+/** Copies the error plus the recent host-start diagnostics (no token, no transcripts) to the clipboard. */
+fun copyDiagnostics(ctx: android.content.Context, error: String? = null) {
+    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java) ?: return
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("Viska Voice diagnostik", AppDiagnostics.report(ctx, error)))
+    android.widget.Toast.makeText(ctx, "Felinfo kopierad", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 @Composable

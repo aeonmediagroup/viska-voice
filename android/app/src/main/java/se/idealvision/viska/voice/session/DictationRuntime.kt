@@ -10,17 +10,24 @@ import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import se.idealvision.viska.voice.diag.AppDiagnostics
 import se.idealvision.viska.voice.service.DictationNotifications
+import se.idealvision.viska.voice.service.ServiceHandshake
 
 /**
  * Process singleton holding the controller (recorder + session) and the coordinator for the IME path.
  * It outlives the IME service and the panel; [se.idealvision.viska.voice.service.DictationForegroundService]
- * drives it and keeps the process alive, the IME panel only observes it.
+ * (or the IME itself, see HostSelection.kt) drives it and keeps the process alive, the IME panel only observes it.
  */
 class DictationRuntime private constructor(app: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val controller = DictationController(app, scope)
     val coordinator = DictationCoordinator(controller.session.state, ClipboardFallback(app))
+    /** Which host path worked in this process (a/b/c); reset by a process restart, e.g. after an update. */
+    val hostMemory = HostMemory()
+    /** Carries the foreground service's startForeground result back to the host selector. */
+    val handshake = ServiceHandshake(scope)
+    val diagnostics = AppDiagnostics.get(app)
 
     private class ClipboardFallback(private val app: Context) : FallbackOutput {
         override fun copyToClipboard(text: String) {
@@ -37,9 +44,9 @@ class DictationRuntime private constructor(app: Context) {
         }
 
         override fun notifyCopied() {
-            DictationNotifications.postResult(app, "Texten kopierad – klistra in där du vill")
-            // Also visible if notifications are denied.
-            Toast.makeText(app, "Texten kopierad – klistra in där du vill", Toast.LENGTH_LONG).show()
+            // A notification when allowed, otherwise a toast so the user still learns where the text went.
+            if (DictationNotifications.canNotify(app)) DictationNotifications.postResult(app, "Texten kopierad – klistra in där du vill")
+            else Toast.makeText(app, "Texten kopierad – klistra in där du vill", Toast.LENGTH_LONG).show()
         }
 
         override fun notifyNothingHeard() {

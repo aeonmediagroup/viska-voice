@@ -86,6 +86,11 @@ class ViskaPrefs(context: Context) {
         get() = sp.getBoolean(K_TIMINGS, false)
         set(v) = sp.edit().putBoolean(K_TIMINGS, v).apply()
 
+    /** Last 3 host-start diagnostics as JSON (see DiagnosticsFormatter). Never holds the token or transcripts. */
+    var diagnosticsJson: String?
+        get() = sp.getString(K_DIAG, null)
+        set(v) = sp.edit().putString(K_DIAG, v).apply()
+
     fun sessionConfig() = SessionConfig(
         servers = servers, token = token, lang = defaultLanguage(),
         proofread = proofread, silenceSeconds = silenceSeconds.toDouble(),
@@ -101,6 +106,7 @@ class ViskaPrefs(context: Context) {
         private const val K_TIMINGS = "show_timings"
         private const val K_SILENCE = "silence_seconds"
         private const val K_MAX_MIN = "max_minutes"
+        private const val K_DIAG = "diagnostics"
 
         /** Public builds ship with no servers; the user pairs with their own Viska host. */
         val DEFAULT_SERVERS: List<ServerConfig> = emptyList()

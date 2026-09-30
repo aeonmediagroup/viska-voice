@@ -3,15 +3,18 @@
     android:viewportWidth="108" android:viewportHeight="108">
     <!-- The 512-unit brand artwork mapped into the 66dp safe zone (circle diameter 464 -> 66). -->
     <group android:translateX="17.6" android:translateY="17.6" android:scaleX="0.1422" android:scaleY="0.1422">
-        <group android:translateX="41.2" android:translateY="35.2" android:scaleX="0.8" android:scaleY="0.8">
+        <group android:translateX="51.2" android:translateY="35.2" android:scaleX="0.8" android:scaleY="0.8">
             <path android:fillColor="#FFFFFFFF" android:pathData="M92,166h56l108,189 108,-189h56L284,403h-56z" />
             <path android:fillColor="#FFFFFFFF" android:pathData="M216,149a40,40 0 0 1 80,0v92a40,40 0 0 1 -80,0z" />
             <path android:strokeColor="#FF17A978" android:strokeWidth="10" android:strokeLineCap="round"
                 android:pathData="M236,160h40M236,195h40M236,230h40" />
         </group>
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M344,347H408M393,332L408,347L393,362" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M408,381H344M359,366L344,381L359,396" />
+        <!-- Arrows enlarged 20 % around their own centre (376,364). -->
+        <group android:pivotX="376" android:pivotY="364" android:scaleX="1.2" android:scaleY="1.2">
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round"
+                android:pathData="M344,347H408M393,332L408,347L393,362" />
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round"
+                android:pathData="M408,381H344M359,366L344,381L359,396" />
+        </group>
     </group>
 </vector>

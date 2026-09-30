@@ -38,8 +38,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import se.idealvision.viska.voice.lang.AndroidLanguageSource
 import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.net.DictationResult
-import se.idealvision.viska.voice.service.DictationForegroundService
+import se.idealvision.viska.voice.diag.AppDiagnostics
+import se.idealvision.viska.voice.service.ServiceHost
 import se.idealvision.viska.voice.session.DictationRuntime
+import se.idealvision.viska.voice.session.HostSelector
 import se.idealvision.viska.voice.session.FieldTarget
 import se.idealvision.viska.voice.session.ResultSink
 import se.idealvision.viska.voice.session.SessionState
@@ -65,6 +67,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private lateinit var runtime: DictationRuntime
     private val controller get() = runtime.controller
     private val needsPermission = MutableStateFlow(false)
+    private lateinit var imeHosts: ImeHosts
+    private lateinit var selector: HostSelector
 
     /** Where a finished dictation goes when the IME is bound to the field it was started in. */
     private val sink = object : ResultSink {
@@ -95,6 +99,12 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         runtime = DictationRuntime.get(this)
         runtime.coordinator.sink = sink
+        imeHosts = ImeHosts(this, runtime)
+        // a) foreground service, b) startForeground on this IME, c) record right here (see HostSelection.kt).
+        selector = HostSelector(
+            listOf(ServiceHost(applicationContext, runtime.handshake), imeHosts.imeForeground, imeHosts.direct),
+            runtime.hostMemory, AppDiagnostics.deviceInfo(this), runtime.diagnostics,
+        )
     }
 
     override fun onCreateInputView(): View {
@@ -111,7 +121,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                 ViskaTheme {
                     val noPerm by needsPermission.collectAsState()
                     if (noPerm) PermissionPanel(onOpen = ::openPermissionSettings, onCancel = ::switchBack)
-                    else DictationPanel(controller, onCancel = ::cancelAndSwitchBack)
+                    else DictationPanel(controller, onCancel = ::cancelAndSwitchBack, hostActive = runtime.hostMemory.active)
                 }
             }
         }
@@ -140,10 +150,9 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         )
         coordinator.onPanelShown(info?.let { FieldTarget(it.packageName, it.fieldId) }) {
             controller.prefs.rememberLanguage(lang)
-            try {
-                DictationForegroundService.start(applicationContext, lang)
-            } catch (e: Exception) {
-                controller.session.failToStart("Kunde inte starta inspelning (${e.javaClass.simpleName})")
+            selector.start(lang) { e ->
+                // Even the last resort failed; the exception is in the diagnostics.
+                controller.session.failToStart("Kunde inte starta inspelningen (${e.javaClass.simpleName})")
                 coordinator.startHandled()
             }
         }
@@ -153,7 +162,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     // screen off) must not end a recording. Only Stoppa, Avbryt, silence and max length do.
 
     override fun onDestroy() {
-        // The recording lives in the foreground service; without the IME the result goes to the clipboard.
+        // Without the IME the result goes to the clipboard. A recording hosted here is stopped and transcribed.
+        imeHosts.onImeDestroy()
         if (runtime.coordinator.sink === sink) runtime.coordinator.sink = null
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         store.clear()

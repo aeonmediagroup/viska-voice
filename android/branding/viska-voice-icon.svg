@@ -7,12 +7,12 @@
     </linearGradient>
   </defs>
   <circle cx="256" cy="256" r="232" fill="url(#surface)"/>
-  <g transform="translate(41.2 35.2) scale(.8)">
+  <g transform="translate(51.2 35.2) scale(.8)">
     <path d="M92 166h56l108 189 108-189h56L284 403h-56Z" fill="#fff"/>
     <rect x="216" y="109" width="80" height="172" rx="40" fill="#fff"/>
     <path d="M236 160h40M236 195h40M236 230h40" fill="none" stroke="#17A978" stroke-width="10" stroke-linecap="round"/>
   </g>
-  <g fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(376 364) scale(1.2) translate(-376 -364)" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
     <path d="M344 347H408M393 332L408 347L393 362"/>
     <path d="M408 381H344M359 366L344 381L359 396"/>
   </g>
