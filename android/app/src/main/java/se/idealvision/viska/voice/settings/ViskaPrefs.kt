@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.net.Protocol
 import se.idealvision.viska.voice.net.ServerConfig
 import se.idealvision.viska.voice.lang.LanguageMemory
 import se.idealvision.viska.voice.lang.LanguageResolver
@@ -69,6 +70,11 @@ class ViskaPrefs(context: Context) {
         get() = ProofreadMode.fromWire(sp.getString(K_PROOF, ProofreadMode.INTUITIVE.wire))
         set(v) = sp.edit().putString(K_PROOF, v.wire).apply()
 
+    /** Custom proofreading prompt sent to the host; empty = the host's default prompt. */
+    var proofreadPrompt: String
+        get() = sp.getString(K_PROMPT, "") ?: ""
+        set(v) = sp.edit().putString(K_PROMPT, v.take(Protocol.MAX_PROMPT_CHARS)).apply()
+
     /** Silence auto-stop in seconds, one of [DictationLimits.SILENCE_OPTIONS]; 0 = off. */
     var silenceSeconds: Int
         get() = DictationLimits.snapSilence(
@@ -93,7 +99,8 @@ class ViskaPrefs(context: Context) {
 
     fun sessionConfig() = SessionConfig(
         servers = servers, token = token, lang = defaultLanguage(),
-        proofread = proofread, silenceSeconds = silenceSeconds.toDouble(),
+        proofread = proofread, proofreadPrompt = proofreadPrompt.trim().ifEmpty { null },
+        silenceSeconds = silenceSeconds.toDouble(),
         maxAudioSeconds = maxMinutes * 60.0,
     )
 
@@ -103,6 +110,7 @@ class ViskaPrefs(context: Context) {
         private const val K_FOLLOW = "follow_keyboard"
         private const val K_FOLLOW_LANGS = "follow_languages"
         private const val K_PROOF = "proofread"
+        private const val K_PROMPT = "proofread_prompt"
         private const val K_TIMINGS = "show_timings"
         private const val K_SILENCE = "silence_seconds"
         private const val K_MAX_MIN = "max_minutes"

@@ -49,13 +49,24 @@ object Protocol {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun encodeStart(lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE, model: String? = null): String =
+    /** Longest custom proofreading prompt a host accepts (HOST_PROTOCOL "prompt"). */
+    const val MAX_PROMPT_CHARS = 4000
+
+    /**
+     * [prompt] replaces the host's proofreading instructions for this dictation. Hosts
+     * that do not know the field ignore it; blank prompts are not sent.
+     */
+    fun encodeStart(
+        lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE,
+        model: String? = null, prompt: String? = null,
+    ): String =
         buildJsonObject {
             put("type", "start")
             put("lang", lang)
             put("proofread", proofread.wire)
             put("sample_rate", sampleRate)
             if (model != null) put("model", model)
+            if (!prompt.isNullOrBlank()) put("prompt", prompt.trim().take(MAX_PROMPT_CHARS))
         }.toString()
 
     /** [proofread] and [lang], when given, override the values from the start message. */

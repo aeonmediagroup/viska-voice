@@ -21,6 +21,8 @@ data class SessionConfig(
     val token: String,
     val lang: String = "sv",
     val proofread: ProofreadMode = ProofreadMode.INTUITIVE,
+    /** Custom proofreading instructions; null = the host's own prompt. */
+    val proofreadPrompt: String? = null,
     /** 0 disables silence auto-stop. */
     val silenceSeconds: Double = 2.0,
     /** Longest utterance in seconds; capped at 599.5 s (see [DictationLimits]). Reaching it acts like Stop. */
@@ -250,7 +252,7 @@ class DictationSession(
         timeoutJob?.cancel(); timeoutJob = null
         val c = conn ?: return
         _conn.value = ConnState.Connected(servers[serverIdx])
-        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread))
+        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt))
         pumpLocked()
     }
 

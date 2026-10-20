@@ -10,6 +10,16 @@ class ProtocolTest {
         assertTrue(Protocol.encodeStart("en", ProofreadMode.INTUITIVE).contains(""""proofread":"intuitive""""))
     }
 
+    @Test fun encodeStartPrompt() {
+        val s = Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "  Skriv kort.  ")
+        assertTrue(s.endsWith(""","prompt":"Skriv kort."}"""))
+        assertFalse(Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "   ").contains("prompt"))
+        assertFalse(Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = null).contains("prompt"))
+        val long = Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "x".repeat(5000))
+        assertTrue(long.contains("x".repeat(Protocol.MAX_PROMPT_CHARS) + "\""))
+        assertFalse(long.contains("x".repeat(Protocol.MAX_PROMPT_CHARS + 1)))
+    }
+
     @Test fun encodeEndCancel() {
         assertEquals("""{"type":"end"}""", Protocol.encodeEnd())
         assertEquals("""{"type":"cancel"}""", Protocol.encodeCancel())

@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import se.idealvision.viska.voice.net.HealthChecker
 import se.idealvision.viska.voice.net.PairingLink
 import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.net.Protocol
 import se.idealvision.viska.voice.net.ServerConfig
 import se.idealvision.viska.voice.ui.ViskaTheme
 
@@ -125,6 +126,7 @@ private fun SettingsScreen(
     var follow by remember { mutableStateOf(prefs.followKeyboard) }
     var followLangs by remember { mutableStateOf(LanguageResolver.parseSupported(prefs.followLanguages)) }
     var proof by remember { mutableStateOf(prefs.proofread) }
+    var proofPrompt by remember { mutableStateOf(prefs.proofreadPrompt) }
     var showTimings by remember { mutableStateOf(prefs.showTimings) }
     var silence by remember { mutableStateOf(prefs.silenceSeconds) }
     var maxMinutes by remember { mutableStateOf(prefs.maxMinutes) }
@@ -275,6 +277,24 @@ private fun SettingsScreen(
                     ) { Text(name) }
                 }
             }
+
+            Text("Egen korrekturprompt", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = proofPrompt,
+                onValueChange = {
+                    proofPrompt = it.take(Protocol.MAX_PROMPT_CHARS)
+                    prefs.proofreadPrompt = proofPrompt
+                },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 3, maxLines = 8,
+                placeholder = { Text("Tomt: värdens egen prompt används") },
+                supportingText = {
+                    Text(
+                        "Ersätter instruktionerna för intuitiv korrekturläsning när värden stöder det. " +
+                            "Lämna tomt för att använda värdens standard. ${proofPrompt.length}/${Protocol.MAX_PROMPT_CHARS}"
+                    )
+                },
+            )
 
             Text("Stoppa efter tystnad", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,13 +1,15 @@
 # Viska Voice
 
 Viska Voice is a voice input method for Android. It records your speech and sends it over your
-private Tailscale network to your own computer running Viska Desktop in host mode, where it is
-transcribed (and optionally proofread) and typed into whatever field you are in.
+private network to your own GPU host, either Viska Desktop in host mode or Viska Server on an
+Ubuntu machine, where it is transcribed (and optionally proofread) and typed into whatever field
+you are in.
 
 ## Requirements
 
-- Viska Desktop 0.7 or later with host mode turned on, on a machine with a good GPU (any machine
-  works, but a GPU is much faster).
+- A Viska host: Viska Desktop 0.7 or later with host mode turned on, or Viska Server 0.2 or later
+  (getviska.app/server), on a machine with a good GPU (any machine works, but a GPU is much
+  faster).
 - Tailscale on both the phone and the computer.
 - Android 9 or later.
 - A keyboard with a voice key, for example FUTO Keyboard.
@@ -26,7 +28,8 @@ The app has a Swedish privacy note in Settings and an "Om appen / Licenser" scre
    SHA-256 checksum. The signing certificate fingerprint is listed below.
 2. Open the file on the phone and allow installing from that source when asked.
 3. Open Viska Voice, allow the microphone, and enable it as an input method.
-4. In Viska Desktop, turn on host mode and show the pairing QR code.
+4. In Viska Desktop, turn on host mode and show the pairing QR code. On Viska Server, run
+   `sudo viska-server pair`.
 5. In Viska Voice, tap "Skanna QR-kod" (or copy the pairing link and tap "Klistra in länk").
    Confirm the pairing and run "Testa anslutning".
 
@@ -77,6 +80,13 @@ only while recording or transcribing, at most 11 minutes).
 - "Maxlängd för en diktering": 1, 2, 5 or 10 min (default 10). The remaining time is shown in the
   panel and the notification during the last 30 seconds. At the limit the recording is stopped and
   transcribed like Stoppa. 10 minutes is the host's limit; the app stops at 599.5 s to stay below it.
+
+## Custom proofreading prompt
+
+Under "Egen korrekturprompt" you can write your own instructions for intuitive proofreading, up
+to 4,000 characters. They are sent with every dictation and replace the host's prompt when the
+host supports it (Viska Desktop 0.7.2 and Viska Server 0.2 or later). Leave the field empty to
+use the host's own prompt. Older hosts ignore the field.
 
 ## Build from source
 

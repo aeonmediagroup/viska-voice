@@ -1,13 +1,15 @@
 # Viska Voice
 
 Viska Voice är ett röstinmatningsverktyg (IME) för Android. Det spelar in ditt tal och skickar det
-över ditt privata Tailscale-nätverk till din egen dator som kör Viska Desktop i värdläge. Där
-transkriberas det (och språkgranskas om du vill) och skrivs in i det fält du står i.
+över ditt privata nätverk till din egen GPU-värd, antingen Viska Desktop i värdläge eller Viska
+Server på en Ubuntu-maskin. Där transkriberas det (och språkgranskas om du vill) och skrivs in i
+det fält du står i.
 
 ## Krav
 
-- Viska Desktop 0.7 eller senare med värdläge påslaget, på en dator med ett bra grafikkort (det
-  fungerar på vilken dator som helst, men är mycket snabbare med GPU).
+- En Viska-värd: Viska Desktop 0.7 eller senare med värdläge påslaget, eller Viska Server 0.2
+  eller senare (getviska.app/server), på en dator med ett bra grafikkort (det fungerar på vilken
+  dator som helst, men är mycket snabbare med GPU).
 - Tailscale på både telefonen och datorn.
 - Android 9 eller senare.
 - Ett tangentbord med röstknapp, till exempel FUTO Keyboard.
@@ -77,6 +79,13 @@ och tolkning, högst 11 minuter).
 - "Maxlängd för en diktering": 1, 2, 5 eller 10 min (standard 10). Återstående tid visas i panelen
   och i notisen under de sista 30 sekunderna. När tiden är slut stoppas och tolkas inspelningen som
   vid Stoppa. 10 minuter är värdens gräns; appen stoppar vid 599,5 s för att hålla sig under den.
+
+## Egen korrekturprompt
+
+Under "Egen korrekturprompt" kan du skriva egna instruktioner för den intuitiva
+korrekturläsningen, högst 4 000 tecken. De skickas med varje diktering och ersätter värdens
+prompt när värden stöder det (Viska Desktop 0.7.2 och Viska Server 0.2 eller senare). Lämnar du
+fältet tomt används värdens egen prompt. Äldre värdar ignorerar fältet.
 
 ## Bygg från källkod
 

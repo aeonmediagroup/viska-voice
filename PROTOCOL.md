@@ -11,5 +11,10 @@ Viska Voice 0.3.0 implements host protocol v1: `/health`, WS `/v1/dictate` (incl
 for the connection test (404 from the old standalone server is tolerated). It does not yet send
 `model` in `start`.
 
+Viska Voice 0.6.0 also sends the optional `prompt` field in `start` (the user's custom
+proofreading prompt, at most 4,000 characters) when one is set. Hosts that predate the field
+ignore it.
+
 The temporary standalone server in `server/` still speaks the original v1 (no `/v1/models`,
-no `model_not_installed`).
+no `model_not_installed`). It is replaced by Viska Server (`aeonmediagroup/viska-server`), which
+implements the full host protocol.

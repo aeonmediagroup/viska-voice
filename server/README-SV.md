@@ -1,3 +1,8 @@
+> **Ersatt av Viska Server.** Den här prototypen utvecklas inte längre. Viska Server är den
+> fristående efterföljaren för Ubuntu med valbara modeller, minnesbudget, uppdateringar och samma
+> protokoll: <https://getviska.app/server/>. Installationsskriptet för Viska Server tar över token
+> och Ollama-nyckel från `/etc/viska-remote/env`, så parade telefoner fungerar vidare.
+
 # Viska Remote (server för Viska Voice)
 
 ## Vad det är
