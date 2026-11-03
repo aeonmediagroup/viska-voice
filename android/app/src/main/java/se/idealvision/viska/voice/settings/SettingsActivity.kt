@@ -10,6 +10,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,7 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -119,9 +123,8 @@ private fun SettingsScreen(
     requestMic: () -> Unit, requestNotif: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
     val servers = remember { mutableStateListOf<ServerConfig>().apply { addAll(prefs.servers) } }
-    var token by remember { mutableStateOf(prefs.token) }
+    var activeIndex by remember { mutableIntStateOf(prefs.activeServerIndex) }
     var lang by remember { mutableStateOf(prefs.language) }
     var follow by remember { mutableStateOf(prefs.followKeyboard) }
     var followLangs by remember { mutableStateOf(LanguageResolver.parseSupported(prefs.followLanguages)) }
@@ -130,10 +133,10 @@ private fun SettingsScreen(
     var showTimings by remember { mutableStateOf(prefs.showTimings) }
     var silence by remember { mutableStateOf(prefs.silenceSeconds) }
     var maxMinutes by remember { mutableStateOf(prefs.maxMinutes) }
-    val results = remember { mutableStateListOf<String>() }
-    var testing by remember { mutableStateOf(false) }
+    var cardGeneration by remember { mutableIntStateOf(0) }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
-    fun saveServers() { prefs.servers = servers.toList() }
+    fun saveServers() { prefs.saveServers(servers.toList()); activeIndex = prefs.activeServerIndex }
     val scanQr = { ctx.startActivity(Intent(ctx, se.idealvision.viska.voice.scan.ScanActivity::class.java)) }
     val pasteLink = {
         val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
@@ -182,56 +185,51 @@ private fun SettingsScreen(
                 }
             }
 
-            // ---- Servers ----
-            Text("Servrar (provas uppifrån och ned)", style = MaterialTheme.typography.titleMedium)
+            // ---- Servers: one selected server, each with its own token ----
+            Text("Server", style = MaterialTheme.typography.titleMedium)
             if (servers.isEmpty()) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Parkoppla med din Viska-värd", style = MaterialTheme.typography.titleMedium)
-                        Text("Öppna Viska Desktop på din dator, slå på värdläget och skanna QR-koden.")
+                        Text(
+                            "Slå på värdläget i Viska på datorn, eller kör viska-server pair på din " +
+                                "Viska Server. Skanna sedan QR-koden som visas."
+                        )
                         Button(onClick = scanQr) { Text("Skanna QR-kod") }
                         OutlinedButton(onClick = pasteLink) { Text("Klistra in länk") }
                     }
                 }
             }
             servers.forEachIndexed { i, s ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = s.enabled, onCheckedChange = { servers[i] = s.copy(enabled = it); saveServers() })
-                            OutlinedTextField(
-                                value = s.label, singleLine = true, label = { Text("Namn") },
-                                onValueChange = { servers[i] = s.copy(label = it); saveServers() },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        OutlinedTextField(
-                            value = s.url, singleLine = true, label = { Text("Adress (wss://…)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            onValueChange = { servers[i] = s.copy(url = it.trim()); saveServers() },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row {
-                            TextButton(enabled = i > 0, onClick = { servers.add(i - 1, servers.removeAt(i)); saveServers() }) { Text("Upp") }
-                            TextButton(enabled = i < servers.lastIndex, onClick = { servers.add(i + 1, servers.removeAt(i)); saveServers() }) { Text("Ned") }
-                            TextButton(onClick = { servers.removeAt(i); saveServers() }) { Text("Ta bort") }
-                        }
-                    }
+                // Removing a server shifts the indices; a new generation resets each card's state.
+                key(cardGeneration, i) {
+                    ServerCard(
+                        server = s, active = i == activeIndex,
+                        startExpanded = s.url.isBlank() || s.token.isBlank(),
+                        onSelect = { prefs.setActive(i); activeIndex = prefs.activeServerIndex },
+                        onChange = { servers[i] = it; saveServers() },
+                        onRemove = {
+                            prefs.removeServer(i); servers.removeAt(i)
+                            activeIndex = prefs.activeServerIndex; cardGeneration++
+                        },
+                    )
                 }
             }
-            OutlinedButton(onClick = { servers.add(ServerConfig("", "wss://", true)); saveServers() }) { Text("Lägg till server") }
-            if (servers.isNotEmpty()) {
-                OutlinedButton(onClick = pasteLink) { Text("Klistra in parkopplingslänk") }
-                OutlinedButton(onClick = scanQr) { Text("Skanna QR-kod") }
-            }
-
-            OutlinedTextField(
-                value = token, onValueChange = { token = it; prefs.token = it },
-                label = { Text("Token") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                supportingText = { Text("Sparas i klartext i appens privata lagring.") },
-                modifier = Modifier.fillMaxWidth(),
+            OutlinedButton(onClick = {
+                val index = prefs.addServer(ServerConfig("", ""))
+                prefs.setActive(index); activeIndex = index
+                servers.add(prefs.servers.last())
+            }) { Text("Lägg till server") }
+            Text(
+                "Har du flera servrar, till exempel hemma och på jobbet? Lägg till dem här och välj vilken som används.",
+                style = MaterialTheme.typography.bodySmall,
             )
+            if (servers.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = scanQr) { Text("Skanna QR-kod") }
+                    OutlinedButton(onClick = pasteLink) { Text("Klistra in länk") }
+                }
+            }
 
             HorizontalDivider()
             Text("Språk", style = MaterialTheme.typography.titleMedium)
@@ -330,16 +328,21 @@ private fun SettingsScreen(
             HorizontalDivider()
             Text("Diagnostik", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Visar hur inspelningen startades på den här enheten. Innehåller enhetsmodell och felmeddelanden, " +
-                    "aldrig token, servrar eller dikterad text.",
+                "Teknisk information om hur inspelningen startades, för felsökning. Innehåller enhetsmodell " +
+                    "och felmeddelanden, aldrig token, servrar eller dikterad text.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text(
-                remember { se.idealvision.viska.voice.diag.AppDiagnostics.report(ctx) },
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            )
-            OutlinedButton(onClick = { se.idealvision.viska.voice.ui.copyDiagnostics(ctx) }) { Text("Kopiera diagnostik") }
+            TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                Text(if (showDiagnostics) "Dölj diagnostik ▾" else "Visa diagnostik ▸")
+            }
+            if (showDiagnostics) {
+                Text(
+                    remember { se.idealvision.viska.voice.diag.AppDiagnostics.report(ctx) },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+                OutlinedButton(onClick = { se.idealvision.viska.voice.ui.copyDiagnostics(ctx) }) { Text("Kopiera diagnostik") }
+            }
 
             HorizontalDivider()
             Text(LegalText.PRIVACY_TITLE, style = MaterialTheme.typography.titleMedium)
@@ -348,22 +351,113 @@ private fun SettingsScreen(
                 Text("Om appen / Licenser")
             }
 
-            HorizontalDivider()
-            Button(
-                enabled = !testing,
-                onClick = {
-                    testing = true; results.clear()
-                    scope.launch {
-                        val hc = HealthChecker()
-                        for (s in servers.filter { it.url.isNotBlank() }) {
-                            results.addAll(testConnection(s, prefs.token, hc))
-                        }
-                        if (results.isEmpty()) results.add("Inga servrar att testa")
-                        testing = false
-                    }
-                },
-            ) { Text(if (testing) "Testar…" else "Testa anslutning") }
-            results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+/**
+ * One server: the header selects it ("Använd den här") and toggles the editor; the
+ * address and its own token sit together, and the connection test reports in place.
+ */
+@Composable
+private fun ServerCard(
+    server: ServerConfig, active: Boolean, startExpanded: Boolean,
+    onSelect: () -> Unit, onChange: (ServerConfig) -> Unit, onRemove: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf(startExpanded) }
+    var address by remember { mutableStateOf(server.url) }
+    val addressInvalid = address.isNotBlank() && Protocol.displayUrl(address) == null
+    var testing by remember { mutableStateOf(false) }
+    val results = remember { mutableStateListOf<String>() }
+    val colors = MaterialTheme.colorScheme
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (active) colors.secondaryContainer else colors.surfaceVariant,
+        ),
+        border = if (active) BorderStroke(2.dp, colors.primary) else null,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = active, onClick = onSelect)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        server.label.ifBlank { "Ny server" },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        server.url.ifBlank { "Ingen adress än" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Text(
+                        when {
+                            server.url.isBlank() -> "Ange adress och token"
+                            server.token.isBlank() -> "Token saknas"
+                            active -> "Används"
+                            else -> "Tryck på cirkeln för att använda den här"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (server.url.isBlank() || server.token.isBlank()) colors.error else colors.primary,
+                    )
+                }
+                Text(if (expanded) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
+            }
+            if (expanded) {
+                OutlinedTextField(
+                    value = server.label, singleLine = true, label = { Text("Namn") },
+                    placeholder = { Text("Till exempel Hemma") },
+                    onValueChange = { onChange(server.copy(label = it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = address, singleLine = true, label = { Text("Serveradress") },
+                    placeholder = { Text("https://min-gpu.tailnet.ts.net") },
+                    isError = addressInvalid,
+                    supportingText = {
+                        Text(
+                            if (addressInvalid) "Adressen ska börja med https://. Viska Voice skickar bara tal över krypterade anslutningar."
+                            else "Adressen till din Viska Server eller datorn som kör Viska som värd. " +
+                                "Tailscale-namn och egna HTTPS-domäner fungerar."
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    onValueChange = {
+                        address = it
+                        val url = if (it.isBlank()) "" else Protocol.displayUrl(it)
+                        if (url != null) onChange(server.copy(url = url))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = server.token, singleLine = true, label = { Text("Token") },
+                    onValueChange = { onChange(server.copy(token = it.trim())) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    supportingText = {
+                        Text("Visas av värden eller med viska-server pair. Sparas bara på den här telefonen.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        enabled = !testing && server.url.isNotBlank(),
+                        onClick = {
+                            testing = true; results.clear()
+                            scope.launch {
+                                results.addAll(testConnection(server, HealthChecker()))
+                                testing = false
+                            }
+                        },
+                    ) { Text(if (testing) "Testar…" else "Testa anslutning") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onRemove) { Text("Ta bort", color = colors.error) }
+                }
+                results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
         }
     }
 }

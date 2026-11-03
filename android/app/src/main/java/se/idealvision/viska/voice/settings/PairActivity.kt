@@ -67,7 +67,7 @@ private fun Message(text: String, onClose: () -> Unit) {
 @Composable
 private fun PairScreen(link: PairingLink, prefs: ViskaPrefs, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var replaceFirst by remember { mutableStateOf(prefs.servers.isNotEmpty()) }
+    var replaceActive by remember { mutableStateOf(prefs.activeServer != null) }
     var label by remember { mutableStateOf(link.defaultLabel) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
@@ -82,32 +82,29 @@ private fun PairScreen(link: PairingLink, prefs: ViskaPrefs, onClose: () -> Unit
             Text("Parkoppla med värd ${link.host}?", style = MaterialTheme.typography.titleMedium)
             Text(link.url, style = MaterialTheme.typography.bodyMedium)
             if (!done) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = replaceFirst, onClick = { replaceFirst = true })
-                    Text("Ersätt första servern")
+                if (prefs.activeServer != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = replaceActive, onClick = { replaceActive = true })
+                    Text("Ersätt den valda servern")
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = !replaceFirst, onClick = { replaceFirst = false })
+                    RadioButton(selected = !replaceActive, onClick = { replaceActive = false })
                     Text("Lägg till som ny server")
                 }
                 OutlinedTextField(
                     value = label, onValueChange = { label = it }, singleLine = true,
                     label = { Text("Namn") }, modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    "Den nya token ersätter den sparade token.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !busy,
                         onClick = {
                             busy = true
-                            val server = PairingLink.apply(emptyList(), link, label, false).first()
-                            prefs.servers = PairingLink.apply(prefs.servers, link, label, replaceFirst)
-                            prefs.token = link.token
+                            val (updated, index) = PairingLink.apply(prefs.servers, prefs.activeServerIndex, link, label, replaceActive)
+                            prefs.saveServers(updated)
+                            prefs.setActive(index)
+                            val server = updated[index]
                             scope.launch {
-                                results.addAll(testConnection(server, link.token))
+                                results.addAll(testConnection(server))
                                 busy = false
                                 done = true
                             }

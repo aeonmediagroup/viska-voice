@@ -74,11 +74,10 @@ class DictationController(
         }
         healthJob = scope.launch {
             _health.value = HealthStatus(null, null, false, false)
-            for (s in cfg.servers.filter { it.enabled }) {
-                val r = HealthChecker().check(s.url)
-                if (r.ok) { _health.value = HealthStatus(s.label, r.rttMs, true, true); return@launch }
-            }
-            _health.value = HealthStatus(null, null, false, true)
+            val s = cfg.server
+            val r = s?.takeIf { it.url.isNotBlank() && it.token.isNotBlank() }?.let { HealthChecker().check(it.url) }
+            _health.value = if (r?.ok == true) HealthStatus(s.label, r.rttMs, true, true)
+                else HealthStatus(null, null, false, true)
         }
     }
 

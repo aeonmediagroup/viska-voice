@@ -1,7 +1,7 @@
 # Viska Voice
 
-Viska Voice is a voice input method for Android. It records your speech and sends it over your
-private network to your own GPU host, either Viska Desktop in host mode or Viska Server on an
+Viska Voice is a voice input method for Android. It records your speech and sends it over an
+encrypted connection to your own GPU host, either Viska Desktop in host mode or Viska Server on an
 Ubuntu machine, where it is transcribed (and optionally proofread) and typed into whatever field
 you are in.
 
@@ -10,15 +10,16 @@ you are in.
 - A Viska host: Viska Desktop 0.7 or later with host mode turned on, or Viska Server 0.2 or later
   (getviska.app/server), on a machine with a good GPU (any machine works, but a GPU is much
   faster).
-- Tailscale on both the phone and the computer.
+- A way to reach the host over HTTPS: Tailscale on both the phone and the host, or a host with its
+  own HTTPS address (Viska Server can set one up with Let's Encrypt).
 - Android 9 or later.
 - A keyboard with a voice key, for example FUTO Keyboard.
 
 ## Privacy
 
-- Audio goes only to your own host over your private Tailscale network.
+- Audio goes only to the server you selected, your own host, over Tailscale or HTTPS.
 - No cloud service, no telemetry, no analytics, no accounts.
-- The pairing token is stored locally on the phone, in the app's private storage.
+- Each server's token is stored locally on the phone, in the app's private storage.
 
 The app has a Swedish privacy note in Settings and an "Om appen / Licenser" screen.
 
@@ -33,13 +34,15 @@ The app has a Swedish privacy note in Settings and an "Om appen / Licenser" scre
 5. In Viska Voice, tap "Skanna QR-kod" (or copy the pairing link and tap "Klistra in länk").
    Confirm the pairing and run "Testa anslutning".
 
-The server list starts empty; nothing is preconfigured.
+The server list starts empty; nothing is preconfigured. You can add more servers, for example one
+at home and one at work, each with its own address and token, and tap the circle on a server card
+to choose the one Viska Voice uses.
 
 ### Verify the download
 
 ```
-sha256sum -c viska-voice-0.5.1.apk.sha256
-apksigner verify --print-certs viska-voice-0.5.1.apk
+sha256sum -c viska-voice-0.7.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.7.0.apk
 ```
 
 Signing certificate SHA-256 fingerprint:

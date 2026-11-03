@@ -138,12 +138,34 @@ object Protocol {
     /** HTTP(S) URL for GET /v1/models (host mode) derived from the same base. */
     fun modelsUrl(base: String): String? = healthUrl(base)?.removeSuffix("/health")?.plus("/v1/models")
 
-    private fun normalizeBase(base: String): String? {
-        var b = base.trim().trimEnd('/')
-        if (b.isEmpty()) return null
-        if (!b.contains("://")) b = "wss://$b"
-        return b
+    /** Canonical https:// address for display and storage; rejects absent hosts, cleartext and unknown schemes. */
+    fun displayUrl(raw: String): String? = canonical(raw, allowCleartext = false)
+
+    private fun canonical(raw: String, allowCleartext: Boolean): String? {
+        val trimmed = raw.trim()
+        if (trimmed.contains("://") && trimmed.substringAfter("://").substringBefore('/').isEmpty()) return null
+        val input = trimmed.trimEnd('/')
+        if (input.isEmpty()) return null
+        val scheme = input.substringBefore("://", "").lowercase()
+        val body = if (scheme.isEmpty()) input else input.substringAfter("://")
+        // Android blocks cleartext traffic for this app, so only TLS addresses are offered.
+        val prefix = when (scheme) {
+            "", "https", "wss" -> "https://"
+            "http", "ws" -> if (allowCleartext) "http://" else return null
+            else -> return null
+        }
+        val authority = body.substringBefore('/')
+        if (authority.isBlank() || authority.any { it.isWhitespace() || it == '?' || it == '#' }) return null
+        // "host:" or "ftp:" half-typed: a port must be digits.
+        if (':' in authority && !authority.startsWith("[")) {
+            val port = authority.substringAfterLast(':')
+            if (port.isEmpty() || port.length > 5 || !port.all { it.isDigit() }) return null
+        }
+        val normalized = prefix + body
+        return normalized.removeSuffix(PATH).removeSuffix("/health")
     }
+
+    private fun normalizeBase(base: String): String? = canonical(base, allowCleartext = true)
 
     private fun JsonObject.str(k: String): String? =
         (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull

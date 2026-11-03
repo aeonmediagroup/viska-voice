@@ -45,14 +45,16 @@ class PairingLinkTest {
         assertFalse(PairingLink("https://h.ts.net", "secret").toString().contains("secret"))
     }
 
-    @Test fun applyReplacesFirstOrAdds() {
-        val old = listOf(ServerConfig("A", "wss://a", true), ServerConfig("B", "wss://b", false))
-        val l = PairingLink("https://pc.ts.net", "t")
-        assertEquals(
-            listOf(ServerConfig("pc", "https://pc.ts.net", true), old[1]),
-            PairingLink.apply(old, l, "pc", replaceFirst = true),
-        )
-        assertEquals(old + ServerConfig("Ny", "https://pc.ts.net", true), PairingLink.apply(old, l, " Ny ", false))
-        assertEquals(listOf(ServerConfig("pc", "https://pc.ts.net", true)), PairingLink.apply(emptyList(), l, "", true))
+    @Test fun applyReplacesActiveOrAddsWithOwnToken() {
+        val old = listOf(ServerConfig("A", "https://a", "old-a"), ServerConfig("B", "https://b", "old-b"))
+        val link = PairingLink("https://pc.ts.net", "paired")
+        val replacement = PairingLink.apply(old, 1, link, "pc", replaceActive = true)
+        assertEquals(old[0], replacement.first[0])
+        assertEquals(ServerConfig("pc", link.url, "paired"), replacement.first[1])
+        assertEquals(1, replacement.second)
+        val added = PairingLink.apply(old, 1, link, " Ny ", replaceActive = false)
+        assertEquals(old + ServerConfig("Ny", link.url, "paired"), added.first)
+        assertEquals(2, added.second)
+        assertEquals(0, PairingLink.apply(emptyList(), -1, link, "", true).second)
     }
 }

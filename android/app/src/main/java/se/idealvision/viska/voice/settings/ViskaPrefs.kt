@@ -24,17 +24,75 @@ import se.idealvision.viska.voice.session.SessionConfig
  * Private SharedPreferences. NOTE: the bearer token is stored in plain text in the app's private
  * storage (personal-use app; other apps cannot read it without root).
  */
-class ViskaPrefs(context: Context) {
-    private val sp: SharedPreferences = context.applicationContext
-        .getSharedPreferences("viska_voice", Context.MODE_PRIVATE)
+class ViskaPrefs(private val sp: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext
+        .getSharedPreferences("viska_voice", Context.MODE_PRIVATE))
+
+    init { migrateServers() }
+
+    private fun migrateServers() {
+        if (sp.getInt(K_SCHEMA, 0) >= 2) return
+        val oldJson = sp.getString(K_SERVERS, null)
+        val oldToken = sp.getString(K_TOKEN, "").orEmpty()
+        val oldIndex = try {
+            (Json.parseToJsonElement(oldJson ?: "[]") as JsonArray).indexOfFirst {
+                ((it as? JsonObject)?.get("enabled") as? JsonPrimitive)?.booleanOrNull == true
+            }
+        } catch (_: Exception) { -1 }
+        val migrated = decodeServers(oldJson).map { server ->
+            server.copy(url = Protocol.displayUrl(server.url) ?: server.url,
+                token = server.token.ifEmpty { oldToken })
+        }
+        sp.edit().putString(K_SERVERS, encodeServers(migrated))
+            .putInt(K_ACTIVE, if (migrated.isEmpty()) -1 else oldIndex.coerceAtLeast(0))
+            .remove(K_TOKEN).putInt(K_SCHEMA, 2).commit()
+    }
 
     var servers: List<ServerConfig>
         get() = decodeServers(sp.getString(K_SERVERS, null))
-        set(v) = sp.edit().putString(K_SERVERS, encodeServers(v)).apply()
+        set(v) { saveServers(v) }
 
-    var token: String
-        get() = sp.getString(K_TOKEN, "") ?: ""
-        set(v) = sp.edit().putString(K_TOKEN, v.trim()).apply()
+    var activeServerIndex: Int
+        get() = clamp(sp.getInt(K_ACTIVE, 0), servers.size)
+        set(value) { setActive(value) }
+
+    val activeServer: ServerConfig? get() = servers.getOrNull(activeServerIndex)
+
+    fun saveServers(list: List<ServerConfig>) {
+        val index = clamp(sp.getInt(K_ACTIVE, 0), list.size)
+        sp.edit().putString(K_SERVERS, encodeServers(list)).putInt(K_ACTIVE, index).apply()
+    }
+
+    fun setActive(index: Int) {
+        sp.edit().putInt(K_ACTIVE, clamp(index, servers.size)).apply()
+    }
+
+    fun updateServer(index: Int, server: ServerConfig) {
+        val list = servers.toMutableList()
+        if (index !in list.indices) return
+        list[index] = server
+        saveServers(list)
+    }
+
+    fun addServer(server: ServerConfig): Int {
+        val list = servers + server
+        saveServers(list)
+        return list.lastIndex
+    }
+
+    fun removeServer(index: Int) {
+        val list = servers.toMutableList()
+        if (index !in list.indices) return
+        val active = activeServerIndex
+        list.removeAt(index)
+        val newActive = when {
+            list.isEmpty() -> -1
+            index == active -> 0
+            index < active -> active - 1
+            else -> active
+        }
+        sp.edit().putString(K_SERVERS, encodeServers(list)).putInt(K_ACTIVE, newActive).apply()
+    }
 
     private val languageMemory = LanguageMemory(object : StringStore {
         override fun get(key: String) = sp.getString(key, null)
@@ -98,7 +156,7 @@ class ViskaPrefs(context: Context) {
         set(v) = sp.edit().putString(K_DIAG, v).apply()
 
     fun sessionConfig() = SessionConfig(
-        servers = servers, token = token, lang = defaultLanguage(),
+        server = activeServer, lang = defaultLanguage(),
         proofread = proofread, proofreadPrompt = proofreadPrompt.trim().ifEmpty { null },
         silenceSeconds = silenceSeconds.toDouble(),
         maxAudioSeconds = maxMinutes * 60.0,
@@ -107,6 +165,10 @@ class ViskaPrefs(context: Context) {
     companion object {
         private const val K_SERVERS = "servers"
         private const val K_TOKEN = "token"
+        private const val K_ACTIVE = "active_server"
+        private const val K_SCHEMA = "servers_schema"
+
+        private fun clamp(index: Int, size: Int) = if (size == 0) -1 else index.coerceIn(0, size - 1)
         private const val K_FOLLOW = "follow_keyboard"
         private const val K_FOLLOW_LANGS = "follow_languages"
         private const val K_PROOF = "proofread"
@@ -121,7 +183,7 @@ class ViskaPrefs(context: Context) {
 
         fun encodeServers(list: List<ServerConfig>): String = buildJsonArray {
             list.forEach {
-                add(buildJsonObject { put("label", it.label); put("url", it.url); put("enabled", it.enabled) })
+                add(buildJsonObject { put("label", it.label); put("url", it.url); put("token", it.token) })
             }
         }.toString()
 
@@ -133,7 +195,7 @@ class ViskaPrefs(context: Context) {
                     ServerConfig(
                         (o["label"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                         (o["url"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-                        (o["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                        (o["token"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                     )
                 }
             } catch (e: Exception) {

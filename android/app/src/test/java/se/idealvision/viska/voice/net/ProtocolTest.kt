@@ -87,4 +87,19 @@ class ProtocolTest {
         assertEquals("http://10.0.0.1:8765/health", Protocol.healthUrl("ws://10.0.0.1:8765/v1/dictate"))
         assertNull(Protocol.dictateUrl("  "))
     }
+    @Test fun displayUrls() {
+        val cases = mapOf(
+            "min.ts.net" to "https://min.ts.net",
+            "gpu.lan:8443" to "https://gpu.lan:8443",
+            "  Https://Gpu.example/  " to "https://Gpu.example",
+            "HTTPS://A.b:8443/" to "https://A.b:8443",
+            "wss://x" to "https://x",
+            "https://x/v1/dictate" to "https://x",
+            "https://x/health" to "https://x",
+        )
+        cases.forEach { (raw, expected) -> assertEquals(expected, Protocol.displayUrl(raw)) }
+        listOf("ftp://x", "", "https://", "ftp:", "https:/", "gpu:abc", "http://x", "ws://x:8080").forEach { assertNull(Protocol.displayUrl(it)) }
+        assertEquals("wss://min.ts.net/v1/dictate", Protocol.dictateUrl("min.ts.net"))
+        assertEquals("https://min.ts.net/health", Protocol.healthUrl("min.ts.net"))
+    }
 }

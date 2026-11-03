@@ -67,12 +67,16 @@ data class PairingLink(val url: String, val token: String) {
         }
 
         /**
-         * Applies a confirmed pairing to the server list: replaces the first server (or adds when the
-         * list is empty) or appends a new one. The paired server is always enabled.
+         * Applies a confirmed pairing to the selected server (or appends a new one).
+         * Returns the updated list and the index of the paired, now active server.
          */
-        fun apply(servers: List<ServerConfig>, link: PairingLink, label: String, replaceFirst: Boolean): List<ServerConfig> {
-            val s = ServerConfig(label.trim().ifBlank { link.defaultLabel }, link.url, true)
-            return if (replaceFirst && servers.isNotEmpty()) listOf(s) + servers.drop(1) else servers + s
+        fun apply(servers: List<ServerConfig>, activeIndex: Int, link: PairingLink, label: String, replaceActive: Boolean): Pair<List<ServerConfig>, Int> {
+            val server = ServerConfig(label.trim().ifBlank { link.defaultLabel }, link.url, link.token)
+            return if (replaceActive && activeIndex in servers.indices) {
+                servers.toMutableList().apply { this[activeIndex] = server } to activeIndex
+            } else {
+                (servers + server) to servers.size
+            }
         }
     }
 }

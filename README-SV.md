@@ -1,7 +1,7 @@
 # Viska Voice
 
 Viska Voice är ett röstinmatningsverktyg (IME) för Android. Det spelar in ditt tal och skickar det
-över ditt privata nätverk till din egen GPU-värd, antingen Viska Desktop i värdläge eller Viska
+över en krypterad anslutning till din egen GPU-värd, antingen Viska Desktop i värdläge eller Viska
 Server på en Ubuntu-maskin. Där transkriberas det (och språkgranskas om du vill) och skrivs in i
 det fält du står i.
 
@@ -10,15 +10,16 @@ det fält du står i.
 - En Viska-värd: Viska Desktop 0.7 eller senare med värdläge påslaget, eller Viska Server 0.2
   eller senare (getviska.app/server), på en dator med ett bra grafikkort (det fungerar på vilken
   dator som helst, men är mycket snabbare med GPU).
-- Tailscale på både telefonen och datorn.
+- Ett sätt att nå värden över HTTPS: Tailscale på både telefonen och värden, eller en värd med en
+  egen HTTPS-adress (Viska Server kan ordna en med Let's Encrypt).
 - Android 9 eller senare.
 - Ett tangentbord med röstknapp, till exempel FUTO Keyboard.
 
 ## Integritet
 
-- Ljudet går bara till din egen värd över ditt privata Tailscale-nätverk.
+- Ljudet går bara till den server du har valt, din egen värd, via Tailscale eller HTTPS.
 - Ingen molntjänst, ingen telemetri, ingen statistik, inga konton.
-- Token sparas lokalt på telefonen, i appens privata lagring.
+- Varje servers token sparas lokalt på telefonen, i appens privata lagring.
 
 Appen har en integritetstext i Inställningar och en skärm "Om appen / Licenser".
 
@@ -28,17 +29,20 @@ Appen har en integritetstext i Inställningar och en skärm "Om appen / Licenser
    SHA-256-summan. Signeringscertifikatets fingeravtryck står nedan.
 2. Öppna filen på telefonen och tillåt installation från källan när du blir tillfrågad.
 3. Öppna Viska Voice, ge mikrofontillstånd och aktivera appen som inmatningsmetod.
-4. Slå på värdläget i Viska Desktop och visa parkopplings-QR-koden.
+4. Slå på värdläget i Viska Desktop och visa parkopplings-QR-koden. På Viska Server kör du
+   `sudo viska-server pair`.
 5. Tryck "Skanna QR-kod" i Viska Voice (eller kopiera parkopplingslänken och tryck "Klistra in
    länk"). Bekräfta parkopplingen och kör "Testa anslutning".
 
-Serverlistan är tom från början; inget är förkonfigurerat.
+Serverlistan är tom från början; inget är förkonfigurerat. Du kan lägga till fler servrar, till
+exempel en hemma och en på jobbet, var och en med egen adress och token, och trycka på cirkeln på
+ett serverkort för att välja den som Viska Voice använder.
 
 ### Kontrollera nedladdningen
 
 ```
-sha256sum -c viska-voice-0.5.1.apk.sha256
-apksigner verify --print-certs viska-voice-0.5.1.apk
+sha256sum -c viska-voice-0.7.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.7.0.apk
 ```
 
 Signeringscertifikatets SHA-256-fingeravtryck:

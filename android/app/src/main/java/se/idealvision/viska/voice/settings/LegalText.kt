@@ -4,9 +4,10 @@ package se.idealvision.viska.voice.settings
 object LegalText {
     const val PRIVACY_TITLE = "Integritet"
     const val PRIVACY =
-        "Ljudet skickas bara till din egen Viska-värd över ditt privata Tailscale-nätverk. " +
+        "Ljudet skickas bara till den server du har valt, din egen Viska-värd eller Viska Server, " +
+            "över en krypterad anslutning via Tailscale eller HTTPS. " +
             "Det finns ingen molntjänst, ingen telemetri och ingen statistik. " +
-            "Token sparas bara lokalt på den här telefonen."
+            "Varje servers token sparas bara lokalt på den här telefonen."
 
     const val LICENSE_SUMMARY =
         "Viska Voice är fri programvara under GNU General Public License, version 3 eller senare " +

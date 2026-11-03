@@ -20,6 +20,7 @@ data class HealthResult(
     val model: String? = null,
     val device: String? = null,
     val proofread: Boolean? = null,
+    val proofreadReason: String? = null,
     val error: String? = null,
 )
 
@@ -92,6 +93,7 @@ class HealthChecker(
                 model = o["model"]?.jsonPrimitive?.contentOrNull,
                 device = o["device"]?.jsonPrimitive?.contentOrNull,
                 proofread = o["proofread"]?.jsonPrimitive?.booleanOrNull,
+                proofreadReason = (o["proofread_reason"] as? JsonPrimitive)?.contentOrNull,
             )
         } catch (e: Exception) {
             HealthResult(false, rtt, error = "Ogiltigt svar")
