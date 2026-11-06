@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
@@ -31,13 +32,14 @@ data class DictationResult(
     val warning: String?,
     val audioMs: Long?,
     val timings: Timings?,
+    val notice: String? = null,
 )
 
 /** Messages the server may send on /v1/dictate. */
 sealed interface ServerMessage {
-    data object Ready : ServerMessage
+    data class Ready(val maxAudioSeconds: Double? = null) : ServerMessage
     data class Result(val result: DictationResult) : ServerMessage
-    data class Error(val code: String, val message: String) : ServerMessage
+    data class Error(val code: String, val message: String, val maxAudioSeconds: Double? = null) : ServerMessage
     /** Anything we could not understand (malformed JSON, unknown type). */
     data class Unknown(val text: String) : ServerMessage
 }
@@ -87,7 +89,7 @@ object Protocol {
         } ?: return ServerMessage.Unknown(text)
 
         return when (obj.str("type")) {
-            "ready" -> ServerMessage.Ready
+            "ready" -> ServerMessage.Ready(obj.double("max_audio_seconds"))
             "result" -> {
                 val raw = obj.str("raw") ?: obj.str("text") ?: ""
                 val txt = obj.str("text") ?: raw
@@ -105,7 +107,7 @@ object Protocol {
                     )
                 )
             }
-            "error" -> ServerMessage.Error(obj.str("code") ?: "internal", obj.str("message") ?: "")
+            "error" -> ServerMessage.Error(obj.str("code") ?: "internal", obj.str("message") ?: "", obj.double("max_audio_seconds"))
             else -> ServerMessage.Unknown(text)
         }
     }
@@ -169,6 +171,9 @@ object Protocol {
 
     private fun JsonObject.str(k: String): String? =
         (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+    private fun JsonObject.double(k: String): Double? =
+        (this[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it > 0.0 }
 
     private fun JsonObject.long(k: String): Long? {
         val p = (this[k] as? JsonPrimitive) ?: return null

@@ -34,7 +34,13 @@ class ProtocolTest {
         )
     }
 
-    @Test fun decodeReady() = assertEquals(ServerMessage.Ready, Protocol.decode("""{"type":"ready"}"""))
+    @Test fun decodeReady() = assertEquals(ServerMessage.Ready(), Protocol.decode("""{"type":"ready"}"""))
+
+    @Test fun decodeHostLimit() {
+        assertEquals(ServerMessage.Ready(120.0), Protocol.decode("""{"type":"ready","max_audio_seconds":120}"""))
+        assertEquals(120.0, (Protocol.decode("""{"type":"error","code":"too_long","max_audio_seconds":120}""") as ServerMessage.Error).maxAudioSeconds)
+        assertNull((Protocol.decode("""{"type":"ready"} """) as ServerMessage.Ready).maxAudioSeconds)
+    }
 
     @Test fun decodeFullResult() {
         val m = Protocol.decode(

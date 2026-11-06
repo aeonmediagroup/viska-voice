@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import se.idealvision.viska.voice.audio.SilenceDetector
 import se.idealvision.viska.voice.net.Connection
 import se.idealvision.viska.voice.net.DictationResult
@@ -57,6 +58,8 @@ class DictationSession(
     private val maxQueuedBytes: Long = 2_000_000,
     private val autoRecover: Boolean = true,
     private val autoRetryDelayMs: Long = 800,
+    private val queuePollMs: Long = 200,
+    private val uploadStallMs: Long = 60_000,
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -84,6 +87,9 @@ class DictationSession(
     private var endSent = false
     private var allFailed = false
     private var autoRetried = false
+    private var tooLongRetried = false
+    private var hostLimitSeconds: Double? = null
+    private var notice: String? = null
     private var lastError: String? = null
     private var detector = SilenceDetector(0)
     private var maxBytes = DictationLimits.maxBytes(DictationLimits.HOST_LIMIT_SECONDS)
@@ -98,7 +104,8 @@ class DictationSession(
         cfg = config
         langOverride = null
         chunks.clear(); bytes = 0; sent = 0
-        ended = false; endSent = false; allFailed = false; autoRetried = false; lastError = null
+        ended = false; endSent = false; allFailed = false; autoRetried = false; tooLongRetried = false
+        hostLimitSeconds = null; notice = null; lastError = null
         detector = SilenceDetector((config.silenceSeconds * 1000).toLong())
         maxBytes = DictationLimits.maxBytes(config.maxAudioSeconds)
         _maxMs.value = maxBytes / (DictationLimits.BYTES_PER_SECOND / 1000)
@@ -204,6 +211,34 @@ class DictationSession(
         out
     }
 
+    // Keep a prefix consisting only of complete PCM16 samples. Already-enqueued frames cannot be
+    // recalled; the reconnect path sends the trimmed prefix from scratch if the host rejects them.
+    private fun trimLocked(limit: Long) {
+        val target = limit.coerceAtLeast(0) and 1L.inv()
+        if (bytes <= target) return
+        var remaining = target
+        val kept = ArrayList<ByteArray>()
+        for (chunk in chunks) {
+            if (remaining <= 0) break
+            val count = minOf(chunk.size.toLong(), remaining).toInt() and 1.inv()
+            if (count > 0) kept.add(if (count == chunk.size) chunk else chunk.copyOf(count))
+            remaining -= count
+        }
+        chunks.clear(); chunks.addAll(kept)
+        bytes = target - remaining
+        sent = minOf(sent, chunks.size)
+        _audioMs.value = bytes / 32
+    }
+
+    private fun setHostLimitLocked(limit: Double) {
+        hostLimitSeconds = limit
+        val allowed = DictationLimits.maxBytes(minOf(cfg.maxAudioSeconds, limit - 0.5))
+        if (allowed < maxBytes) {
+            maxBytes = allowed
+            _maxMs.value = maxBytes / (DictationLimits.BYTES_PER_SECOND / 1000)
+        }
+    }
+
     // ---- internals (lock held) ----
 
     private fun teardownLocked(graceful: Boolean = false) {
@@ -282,6 +317,20 @@ class DictationSession(
             if (!c.sendText(Protocol.encodeEnd(cfg.proofread, langOverride))) { failAttemptLocked("Kunde inte skicka slut"); return }
             timeoutJob?.cancel()
             timeoutJob = scope.launch {
+                var previous = Long.MAX_VALUE
+                var stalledSince = System.nanoTime()
+                while (true) {
+                    val queued = synchronized(lock) { if (myGen == gen) c.queuedBytes() else return@launch }
+                    if (queued == 0L) break
+                    val now = System.nanoTime()
+                    if (queued < previous) stalledSince = now
+                    previous = queued
+                    if ((now - stalledSince) / 1_000_000 >= uploadStallMs) {
+                        synchronized(lock) { if (myGen == gen) failAttemptLocked("Uppladdningen till servern står still") }
+                        return@launch
+                    }
+                    delay(queuePollMs)
+                }
                 // Long dictations need longer on the host: allow +25 % of the audio duration.
                 delay(resultTimeoutMs + bytes / 32 / 4)
                 synchronized(lock) { if (myGen == gen) failAttemptLocked("Timeout: inget svar från servern") }
@@ -296,9 +345,30 @@ class DictationSession(
             is ServerMessage.Error -> when (m.code) {
                 "empty_audio" -> finishLocked(DictationResult("", "", false, null, 0, null))
                 "too_long" -> {
-                    teardownLocked(graceful = true)
-                    _state.value = SessionState.Error("Inspelningen är för lång (max 10 minuter)", false)
-                    chunks.clear(); bytes = 0
+                    val limit = m.maxAudioSeconds ?: hostLimitSeconds
+                    if (!tooLongRetried && limit != null && limit > 0.5) {
+                        tooLongRetried = true
+                        setHostLimitLocked(limit)
+                        val before = bytes
+                        trimLocked(DictationLimits.maxBytes(limit - 0.5))
+                        teardownLocked()
+                        ended = true
+                        _level.value = 0f
+                        _state.value = SessionState.Transcribing
+                        // Only say so when audio was actually cut; a resend of everything needs no note.
+                        if (bytes < before) {
+                            val seconds = limit.roundToInt()
+                            val duration = if (seconds % 60 == 0) "${seconds / 60} min"
+                                else "${seconds / 60} min ${seconds % 60} s"
+                            notice = "Värden tar emot högst $duration åt gången, så bara början transkriberades."
+                        }
+                        connectLocked()
+                    } else {
+                        teardownLocked()
+                        ended = true
+                        _level.value = 0f
+                        _state.value = SessionState.Error(TOO_LONG_MESSAGE, bytes > 0)
+                    }
                 }
                 "model_not_installed" -> {
                     // Keep the audio: the user can
@@ -309,14 +379,21 @@ class DictationSession(
                 }
                 else -> failAttemptLocked("${m.code}: ${m.message}")
             }
-            else -> Unit // ready / unknown: informational
+            is ServerMessage.Ready -> if (_state.value == SessionState.Recording) {
+                m.maxAudioSeconds?.let { if (it > 0.5) setHostLimitLocked(it) }
+                if (bytes >= maxBytes) {
+                    trimLocked(maxBytes)
+                    stopLocked()
+                }
+            }
+            else -> Unit // unknown
         }
     }
 
     private fun finishLocked(r: DictationResult) {
         teardownLocked(graceful = true)
         chunks.clear(); bytes = 0; sent = 0
-        _state.value = SessionState.Done(r)
+        _state.value = SessionState.Done(r.copy(notice = notice))
     }
 
     private fun failAttemptLocked(reason: String) {
@@ -354,6 +431,8 @@ class DictationSession(
         )
     }
 }
+
+private const val TOO_LONG_MESSAGE = "Värden avvisade inspelningen som för lång. Värdens gräns verkar vara kortare än appens maxlängd – uppdatera värden eller sänk maxlängden i inställningarna."
 
 private fun langName(code: String) = when (code) {
     "sv" -> "svenska"

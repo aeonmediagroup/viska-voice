@@ -183,6 +183,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         if (r.warning != null && !r.proofreadApplied) {
             parts.add(0, "Korrekturen misslyckades (${r.warning}) – råtext infogad")
         }
+        r.notice?.let { parts.add(0, it) }
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 

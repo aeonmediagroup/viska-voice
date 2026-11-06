@@ -169,8 +169,121 @@ class DictationSessionTest {
         val s = session()
         s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
         ft.conns[0].listener.onText("""{"type":"error","code":"too_long","message":"x"}""")
-        assertFalse((s.state.value as SessionState.Error).retryable)
+        val error = s.state.value as SessionState.Error
+        assertEquals(tooLongMessage, error.message)
+        assertTrue(error.retryable)
+        assertEquals(3200L, s.bufferedBytes)
         assertEquals(1, ft.conns.size)
+    }
+
+    private val tooLongMessage = "Värden avvisade inspelningen som för lång. Värdens gräns verkar vara kortare än appens maxlängd – uppdatera värden eller sänk maxlängden i inställningarna."
+
+    @Test fun readyLimitAutoStopsAt119PointFiveSeconds() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 600.0))
+        val c = ft.conns.single(); c.listener.onOpen()
+        c.listener.onText("""{"type":"ready","max_audio_seconds":120}""")
+        assertEquals(119_500L, s.maxMs.value)
+        repeat(1194) { s.onAudio(frame()) }
+        assertEquals(SessionState.Recording, s.state.value)
+        s.onAudio(frame())
+        assertEquals(3_824_000L, s.bufferedBytes)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertTrue(c.texts.last().contains("\"end\""))
+    }
+
+    @Test fun readyAfterBufferFillsTrimsAndStops() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 600.0))
+        val c = ft.conns.single()
+        repeat(1210) { s.onAudio(frame()) }
+        c.listener.onOpen()
+        c.listener.onText("""{"type":"ready","max_audio_seconds":120}""")
+        assertEquals(3_824_000L, s.bufferedBytes)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertTrue(c.texts.last().contains("\"end\""))
+    }
+
+    @Test fun tooLongResendsOnlyTrimmedPrefixAndNotifies() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 600.0))
+        repeat(1210) { s.onAudio(frame()) }
+        val first = ft.conns.single(); first.listener.onOpen()
+        first.listener.onText("""{"type":"error","code":"too_long","max_audio_seconds":120}""")
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertEquals(2, ft.conns.size)
+        assertTrue(first.aborted)
+        assertEquals(first.url, ft.conns[1].url)
+        assertEquals(first.token, ft.conns[1].token)
+        assertEquals(3_824_000L, s.bufferedBytes)
+        ft.conns[1].listener.onOpen()
+        assertEquals(3_824_000, ft.conns[1].audioBytes)
+        assertTrue(ft.conns[1].texts.last().contains("\"end\""))
+        ft.conns[1].listener.onText(okResult)
+        assertEquals("Värden tar emot högst 2 min åt gången, så bara början transkriberades.",
+            (s.state.value as SessionState.Done).result.notice)
+    }
+
+    @Test fun tooLongWithinHostLimitResendsEverythingWithoutNotice() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 600.0))
+        repeat(1500) { s.onAudio(frame()) } // 150 s, well below the host's 600 s
+        val first = ft.conns.single(); first.listener.onOpen()
+        first.listener.onText("""{"type":"error","code":"too_long","max_audio_seconds":600}""")
+        assertEquals(SessionState.Transcribing, s.state.value)
+        assertEquals(4_800_000L, s.bufferedBytes)
+        ft.conns[1].listener.onOpen()
+        assertEquals(4_800_000, ft.conns[1].audioBytes)
+        ft.conns[1].listener.onText(okResult)
+        assertNull((s.state.value as SessionState.Done).result.notice)
+    }
+
+    @Test fun tooLongUsesLimitFromEarlierReady() {
+        val s = session()
+        s.start(cfg.copy(maxAudioSeconds = 600.0))
+        s.onAudio(frame())
+        ft.conns[0].listener.onOpen()
+        ft.conns[0].listener.onText("""{"type":"ready","max_audio_seconds":125}""")
+        s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"too_long"}""")
+        assertEquals(2, ft.conns.size)
+        ft.conns[1].listener.onOpen()
+        ft.conns[1].listener.onText(okResult)
+        assertNull((s.state.value as SessionState.Done).result.notice) // nothing was cut
+    }
+
+    @Test fun secondTooLongDoesNotOpenThirdConnection() {
+        val s = session()
+        s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"too_long","max_audio_seconds":120}""")
+        ft.conns[1].listener.onOpen()
+        ft.conns[1].listener.onText("""{"type":"error","code":"too_long","max_audio_seconds":120}""")
+        assertEquals(2, ft.conns.size)
+        assertEquals(tooLongMessage, (s.state.value as SessionState.Error).message)
+        assertEquals(3200L, s.bufferedBytes)
+    }
+
+    @Test fun resultTimeoutWaitsUntilUploadQueueDrains() {
+        val s = DictationSession(ft, scope, resultTimeoutMs = 80, queuePollMs = 10,
+            uploadStallMs = 2000, autoRecover = false)
+        s.start(cfg); s.onAudio(frame()); val c = ft.conns.single(); c.listener.onOpen()
+        c.queued = 100; s.stop()
+        Thread.sleep(200)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        c.queued = 0
+        waitFor { s.state.value is SessionState.Error }
+        assertEquals("Kunde inte nå servern: Timeout: inget svar från servern",
+            (s.state.value as SessionState.Error).message)
+    }
+
+    @Test fun stalledUploadFailsAttempt() {
+        val s = DictationSession(ft, scope, resultTimeoutMs = 80, queuePollMs = 10,
+            uploadStallMs = 80, autoRecover = false)
+        s.start(cfg); s.onAudio(frame()); val c = ft.conns.single(); c.listener.onOpen()
+        c.queued = 100; s.stop()
+        waitFor { s.state.value is SessionState.Error }
+        assertEquals("Kunde inte nå servern: Uppladdningen till servern står still",
+            (s.state.value as SessionState.Error).message)
     }
 
     @Test fun modelNotInstalledIsFinalKeepsBufferAndRetryUsesSwitchedLanguage() {
