@@ -7,7 +7,11 @@ import android.media.MediaRecorder
 import kotlin.concurrent.thread
 
 /** Records 16 kHz mono PCM16 and delivers exact 100 ms frames (3200 bytes) on a worker thread. */
-class Recorder(private val onFrame: (ByteArray) -> Unit, private val onError: (String) -> Unit) {
+class Recorder(
+    private val onFrame: (ByteArray) -> Unit,
+    private val onError: (String) -> Unit,
+    private val onFinished: () -> Unit = {},
+) {
     @Volatile private var running = false
     private var worker: Thread? = null
 
@@ -15,7 +19,9 @@ class Recorder(private val onFrame: (ByteArray) -> Unit, private val onError: (S
     fun start() {
         if (running) return
         running = true
-        worker = thread(name = "viska-recorder", isDaemon = true) { loop() }
+        worker = thread(name = "viska-recorder", isDaemon = true) {
+            try { loop() } finally { onFinished() }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -60,12 +66,18 @@ class Recorder(private val onFrame: (ByteArray) -> Unit, private val onError: (S
 
     fun stop() {
         running = false
-        val w = worker
-        worker = null
-        if (w != null && w !== Thread.currentThread()) {
-            try { w.join(500) } catch (_: InterruptedException) {}
-        }
+        awaitFinished(500)
     }
+
+    /** Waits for the audio thread to release AudioRecord; never call with a long timeout on the UI thread. */
+    fun awaitFinished(timeoutMs: Long): Boolean {
+        val w = worker ?: return true
+        if (w === Thread.currentThread()) return false
+        try { w.join(timeoutMs) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        return !w.isAlive
+    }
+
+    val isFinished: Boolean get() = worker?.isAlive != true
 
     companion object {
         const val RATE = 16000

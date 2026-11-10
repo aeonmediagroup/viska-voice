@@ -36,6 +36,11 @@ class ViskaRecognitionService : RecognitionService() {
             // Clients expect endpointing, so never leave silence auto-stop off here.
             if (c.silenceSeconds <= 0) c.copy(silenceSeconds = 2.0) else c
         }
+        if (controller.session.state.value is SessionState.Error) {
+            finish()
+            callback.error(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+            return
+        }
         runCatching { callback.readyForSpeech(Bundle()) }
         var began = false
         jobs += scope.launch {
@@ -61,7 +66,9 @@ class ViskaRecognitionService : RecognitionService() {
                     }
                     is SessionState.Error -> {
                         finish()
-                        cb.error(SpeechRecognizer.ERROR_NETWORK)
+                        cb.error(if (s.message == "En annan diktering pågår redan." ||
+                            s.message == "Mikrofonen är upptagen. Försök igen.") SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                            else SpeechRecognizer.ERROR_NETWORK)
                     }
                     else -> Unit
                 }

@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import se.idealvision.viska.voice.audio.Recorder
 import se.idealvision.viska.voice.lang.LanguageResolver
 import se.idealvision.viska.voice.net.DictationClient
@@ -19,10 +21,7 @@ import se.idealvision.viska.voice.settings.ViskaPrefs
 
 data class HealthStatus(val label: String?, val rttMs: Long?, val online: Boolean, val checked: Boolean)
 
-/**
- * Glue shared by the IME's foreground service, the RECOGNIZE_SPEECH activity and the RecognitionService:
- * recorder + session + health. The IME path keeps one instance alive in [DictationRuntime].
- */
+/** Shared recording/session glue for the IME, speech activity and recognition service. */
 class DictationController(
     context: Context,
     private val scope: CoroutineScope,
@@ -32,6 +31,11 @@ class DictationController(
     val prefs = ViskaPrefs(app)
     val session = DictationSession(transport, scope)
     private var recorder: Recorder? = null
+    private var recordingOwner: Any? = null
+    private var lastRecorder: Recorder? = null
+    private var lastOwner: Any? = null
+    private var pendingStart: Job? = null
+    private var pendingOwner: Any? = null
     private var watcher: Job? = null
     private var healthJob: Job? = null
 
@@ -39,10 +43,7 @@ class DictationController(
     val health: StateFlow<HealthStatus> = _health
 
     private val _lang = MutableStateFlow(prefs.defaultLanguage())
-    /** Language of the current utterance (shown as a chip). Toggling it is remembered as "last used". */
     val lang: StateFlow<String> = _lang
-
-    /** Languages the chip may toggle between. */
     val supportedLangs: List<String> get() = LanguageResolver.parseSupported(prefs.followLanguages)
 
     fun toggleLang() {
@@ -56,28 +57,81 @@ class DictationController(
     fun hasMicPermission() =
         ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** Starts recording + connecting. Caller must have checked [hasMicPermission]. */
+    /** Starts only with a configured server and exclusive microphone ownership. */
     fun begin(configure: (SessionConfig) -> SessionConfig = { it }) {
-        if (isBusy()) session.cancel() // tell the server to drop a previous utterance
+        val deadline = System.nanoTime() + 2_000_000_000L
+        if (isBusy()) session.cancel()
+        val previous = recorder ?: lastRecorder
+        val previousOwner = recordingOwner ?: lastOwner
         end()
+        session.reset()
         val cfg = configure(prefs.sessionConfig())
+        val invalid = DictationSession.invalidConfig(cfg)
+        if (invalid != null) { session.failToStart(invalid); return }
+        // Only our own previous reader may be waited for; another controller must fail immediately.
+        if (previousOwner != null && !RecordingGate.isOwnedBy(previousOwner) && previous?.isFinished == false) {
+            session.failToStart("Mikrofonen är upptagen. Försök igen."); return
+        }
+        val waitingForPrevious = previousOwner != null && previous?.isFinished == false
+        val owner = Any()
+        if (!waitingForPrevious) {
+            if (!RecordingGate.tryAcquire(owner)) {
+                session.failToStart("En annan diktering pågår redan."); return
+            }
+        }
         _lang.value = cfg.lang
         session.start(cfg)
-        val rec = Recorder(
-            onFrame = { session.onAudio(it) },
-            onError = { msg -> session.abort(msg, retryable = true) },
-        )
-        recorder = rec
-        rec.start()
-        watcher = scope.launch {
-            session.state.collect { if (it != SessionState.Recording) recorder?.stop() }
-        }
-        healthJob = scope.launch {
-            _health.value = HealthStatus(null, null, false, false)
-            val s = cfg.server
-            val r = s?.takeIf { it.url.isNotBlank() && it.token.isNotBlank() }?.let { HealthChecker().check(it.url) }
-            _health.value = if (r?.ok == true) HealthStatus(s.label, r.rttMs, true, true)
-                else HealthStatus(null, null, false, true)
+        pendingOwner = owner
+        pendingStart = scope.launch {
+            var started = false
+            try {
+                if (waitingForPrevious) {
+                    val remaining = ((deadline - System.nanoTime()) / 1_000_000).coerceAtLeast(0)
+                    val finished = remaining > 0 && withContext(Dispatchers.IO) { previous!!.awaitFinished(remaining) }
+                    if (!finished) {
+                        session.reset(); session.failToStart("Mikrofonen är upptagen. Försök igen.")
+                        return@launch
+                    }
+                    if (!RecordingGate.tryAcquire(owner)) {
+                        session.reset(); session.failToStart("En annan diktering pågår redan.")
+                        return@launch
+                    }
+                }
+                if (!RecordingGate.isOwnedBy(owner) || pendingOwner !== owner) return@launch
+                val rec = Recorder(
+                    onFrame = { session.onAudio(it) },
+                    onError = { msg -> session.abort(msg, retryable = true) },
+                    onFinished = { RecordingGate.release(owner) },
+                )
+                if (pendingOwner !== owner || session.state.value != SessionState.Recording) return@launch
+                recordingOwner = owner
+                recorder = rec
+                lastRecorder = rec
+                lastOwner = owner
+                pendingOwner = null
+                rec.start()
+                started = true
+                watcher = scope.launch {
+                    session.state.collect { if (it != SessionState.Recording) recorder?.stop() }
+                }
+                healthJob = scope.launch {
+                    _health.value = HealthStatus(null, null, false, false)
+                    val s = cfg.server
+                    val r = s?.let { HealthChecker().check(it.url) }
+                    _health.value = if (r?.ok == true) HealthStatus(s.label, r.rttMs, true, true)
+                        else HealthStatus(null, null, false, true)
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                if (started) recorder?.stop() else RecordingGate.release(owner)
+                session.abort("Kunde inte starta mikrofonen", retryable = false)
+            } finally {
+                if (!started) {
+                    if (recordingOwner === owner) { recordingOwner = null; recorder = null }
+                    if (pendingOwner === owner) pendingOwner = null
+                    RecordingGate.release(owner)
+                }
+            }
         }
     }
 
@@ -90,11 +144,15 @@ class DictationController(
         end()
     }
 
-    /** Release recorder/watchers (does not touch session result state). */
+    /** Release recorder/watchers; the gate remains held until the audio thread exits. */
     fun end() {
+        pendingStart?.cancel(); pendingStart = null
+        pendingOwner?.let { RecordingGate.release(it) }; pendingOwner = null
         watcher?.cancel(); watcher = null
         healthJob?.cancel(); healthJob = null
         recorder?.stop(); recorder = null
+        recordingOwner = null
+        if (lastRecorder?.isFinished == true) { lastRecorder = null; lastOwner = null }
     }
 
     fun isBusy() = session.state.value.let { it == SessionState.Recording || it == SessionState.Transcribing }

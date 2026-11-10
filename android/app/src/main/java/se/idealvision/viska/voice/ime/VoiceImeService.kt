@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import se.idealvision.viska.voice.net.DictationResult
 import se.idealvision.viska.voice.diag.AppDiagnostics
 import se.idealvision.viska.voice.service.ServiceHost
 import se.idealvision.viska.voice.session.DictationRuntime
+import se.idealvision.viska.voice.session.DictationSession
 import se.idealvision.viska.voice.session.HostSelector
 import se.idealvision.viska.voice.session.FieldTarget
 import se.idealvision.viska.voice.session.ResultSink
@@ -74,7 +76,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private val sink = object : ResultSink {
         override fun currentField(): FieldTarget? {
             if (currentInputConnection == null) return null
-            return currentInputEditorInfo?.let { FieldTarget(it.packageName, it.fieldId) }
+            return currentInputEditorInfo?.let { FieldTarget(it.packageName, it.fieldId, it.inputType, it.imeOptions, it.hintText?.toString()) }
         }
 
         override fun commit(text: String, result: DictationResult): Boolean {
@@ -139,6 +141,16 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             return
         }
         needsPermission.value = false
+        DictationSession.invalidConfig(controller.prefs.sessionConfig())?.let { message ->
+            coordinator.onPanelShown(info?.let {
+                FieldTarget(it.packageName, it.fieldId, it.inputType, it.imeOptions, it.hintText?.toString())
+            }) {
+                controller.session.reset()
+                controller.session.failToStart(message)
+                coordinator.startHandled()
+            }
+            return
+        }
         val supported = LanguageResolver.parseSupported(controller.prefs.followLanguages)
         val lang = LanguageResolver.resolve(
             previousImeTag = AndroidLanguageSource.previousImeTag(this),
@@ -148,7 +160,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             supported = supported,
             follow = controller.prefs.followKeyboard,
         )
-        coordinator.onPanelShown(info?.let { FieldTarget(it.packageName, it.fieldId) }) {
+        coordinator.onPanelShown(info?.let { FieldTarget(it.packageName, it.fieldId, it.inputType, it.imeOptions, it.hintText?.toString()) }) {
             controller.prefs.rememberLanguage(lang)
             selector.start(lang) { e ->
                 // Even the last resort failed; the exception is in the diagnostics.
@@ -211,9 +223,9 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
 @androidx.compose.runtime.Composable
 private fun PermissionPanel(onOpen: () -> Unit, onCancel: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().height(260.dp), color = MaterialTheme.colorScheme.surface) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Column(
-            Modifier.padding(24.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().height(260.dp).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

@@ -3,8 +3,17 @@ package se.idealvision.viska.voice.session
 import kotlinx.coroutines.flow.StateFlow
 import se.idealvision.viska.voice.net.DictationResult
 
-/** Identity of an input field: package + EditorInfo.fieldId. */
-data class FieldTarget(val packageName: String?, val fieldId: Int)
+/** EditorInfo snapshot; a missing/placeholder field id needs other attributes to be trusted. */
+data class FieldTarget(
+    val packageName: String?,
+    val fieldId: Int,
+    val inputType: Int? = null,
+    val imeOptions: Int? = null,
+    val hintText: String? = null,
+) {
+    val isReliable: Boolean get() = fieldId != 0 && fieldId != -1 ||
+        (inputType != null && inputType != 0 && imeOptions != null && imeOptions != 0 && !hintText.isNullOrBlank())
+}
 
 /** What the IME can do with a finished dictation. Implemented by VoiceImeService; absent when the IME is gone. */
 interface ResultSink {
@@ -71,7 +80,7 @@ class DictationCoordinator(
     /** Decides where [text] goes. Pure, see tests. */
     fun decide(text: String, current: FieldTarget?): Delivery = when {
         text.isBlank() -> Delivery.EMPTY
-        current != null && current == target -> Delivery.COMMITTED
+        current != null && current == target && current.isReliable -> Delivery.COMMITTED
         else -> Delivery.CLIPBOARD
     }
 

@@ -1,5 +1,6 @@
 package se.idealvision.viska.voice.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +48,7 @@ import se.idealvision.viska.voice.session.ConnState
 import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.DictationLimits
 import se.idealvision.viska.voice.session.SessionState
+import se.idealvision.viska.voice.settings.SettingsActivity
 
 fun formatTimer(ms: Long): String {
     val s = ms / 1000
@@ -82,8 +85,13 @@ fun DictationPanel(
     val lang by controller.lang.collectAsState()
     var mode by remember { mutableStateOf(controller.prefs.proofread) }
 
-    Surface(modifier.fillMaxWidth().height(260.dp), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    // Edge-to-edge (target SDK 35) draws the IME behind a three-button navigation bar, so the
+    // surface extends under it and the content keeps clear of it.
+    Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().height(260.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val line = statusLine(conn, health.label, health.rttMs, health.checked)
                 Text(
@@ -136,6 +144,11 @@ fun DictationPanel(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (s.retryable) Button(onClick = controller::retry) { Text("Försök igen") }
+                            if (s.message == "Ingen server är vald. Öppna Viska Voice och parkoppla med din värd." ||
+                                s.message == "Servern saknar token. Öppna Viska Voice och ange den i serverns kort."
+                            ) TextButton(onClick = {
+                                ctx.startActivity(Intent(ctx, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }) { Text("Öppna inställningar") }
                             TextButton(onClick = { copyDiagnostics(ctx, s.message) }) { Text("Kopiera felinfo") }
                         }
                     }

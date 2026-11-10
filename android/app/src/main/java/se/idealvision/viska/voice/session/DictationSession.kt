@@ -95,6 +95,8 @@ class DictationSession(
     private var maxBytes = DictationLimits.maxBytes(DictationLimits.HOST_LIMIT_SECONDS)
     private var timeoutJob: Job? = null
     private var pumpJob: Job? = null
+    private var lastQueued = Long.MAX_VALUE
+    private var stalledSince = 0L
 
     /** Total buffered audio (test/diagnostics). */
     val bufferedBytes: Long get() = synchronized(lock) { bytes }
@@ -110,17 +112,14 @@ class DictationSession(
         maxBytes = DictationLimits.maxBytes(config.maxAudioSeconds)
         _maxMs.value = maxBytes / (DictationLimits.BYTES_PER_SECOND / 1000)
         _audioMs.value = 0; _level.value = 0f
-        _state.value = SessionState.Recording
-        val invalid = when {
-            config.server == null || config.server.url.isBlank() -> "Ingen server aktiverad"
-            config.server.token.isBlank() -> "Ange token för servern i Viska Voice-inställningarna."
-            else -> null
-        }
+        val invalid = invalidConfig(config)
         if (invalid != null) {
-            allFailed = true
             _conn.value = ConnState.Failed(invalid)
-            lastError = invalid
-        } else connectLocked()
+            _state.value = SessionState.Error(invalid, false)
+        } else {
+            _state.value = SessionState.Recording
+            connectLocked()
+        }
     }
 
     /** Push one PCM16 frame. Safe from the recorder thread. */
@@ -248,6 +247,8 @@ class DictationSession(
         conn?.let { if (graceful) it.close() else it.abort() }
         conn = null
         open = false
+        lastQueued = Long.MAX_VALUE
+        stalledSince = 0L
     }
 
     private fun connectLocked() {
@@ -295,13 +296,24 @@ class DictationSession(
         val c = conn ?: return
         val myGen = gen
         while (sent < chunks.size) {
-            if (c.queuedBytes() > maxQueuedBytes) {
+            val queued = c.queuedBytes()
+            if (queued > maxQueuedBytes) {
+                if (_state.value == SessionState.Transcribing) {
+                    val now = System.nanoTime()
+                    if (queued < lastQueued || stalledSince == 0L) stalledSince = now
+                    lastQueued = queued
+                    if ((now - stalledSince) / 1_000_000 >= uploadStallMs) {
+                        failAttemptLocked("Uppladdningen till servern står still"); return
+                    }
+                } else {
+                    lastQueued = Long.MAX_VALUE
+                    stalledSince = 0L
+                }
                 if (pumpJob?.isActive != true) {
                     pumpJob = scope.launch {
-                        delay(100)
+                        delay(minOf(100L, queuePollMs))
                         synchronized(lock) {
-                            // Clear first: pumpLocked must be able to schedule the next poll when the
-                            // socket is still backed up (large buffers, e.g. a 10-minute resend).
+                            // Clear first: another poll must be scheduled while the socket is still backed up.
                             pumpJob = null
                             if (myGen == gen && open) pumpLocked()
                         }
@@ -309,6 +321,8 @@ class DictationSession(
                 }
                 return
             }
+            lastQueued = Long.MAX_VALUE
+            stalledSince = 0L
             if (!c.sendBinary(chunks[sent])) { failAttemptLocked("Kunde inte skicka ljud"); return }
             sent++
         }
@@ -425,10 +439,19 @@ class DictationSession(
 
     private fun finalErrorLocked() {
         _state.value = SessionState.Error(
-            if (lastError == "Ingen server aktiverad" || lastError == "Ange token för servern i Viska Voice-inställningarna.")
-                lastError!! else "Kunde inte nå servern: ${lastError ?: "okänt fel"}",
+            "Kunde inte nå servern: ${lastError ?: "okänt fel"}",
             cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } == true,
         )
+    }
+
+    companion object {
+        fun invalidConfig(config: SessionConfig): String? = when {
+            config.server == null || config.server.url.isBlank() ->
+                "Ingen server är vald. Öppna Viska Voice och parkoppla med din värd."
+            config.server.token.isBlank() ->
+                "Servern saknar token. Öppna Viska Voice och ange den i serverns kort."
+            else -> null
+        }
     }
 }
 

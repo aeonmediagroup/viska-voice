@@ -58,6 +58,37 @@ class DictationCoordinatorTest {
         assertEquals(Delivery.CLIPBOARD, co.deliver(result("x")))
     }
 
+    @Test fun placeholderIdWithDifferentEditorMetadataGoesToClipboard() {
+        val first = FieldTarget("com.app", 0, 1, 6, "Meddelande")
+        val changed = first.copy(hintText = "Sök")
+        val sink = FakeSink(changed); co.sink = sink
+        co.onPanelShown(first) {}
+        assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
+        assertEquals(1, fb.copiedNotified)
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    @Test fun placeholderIdWithoutDisambiguatingMetadataGoesToClipboard() {
+        val field = FieldTarget("com.app", -1, 1, 0, null)
+        val sink = FakeSink(field); co.sink = sink
+        co.onPanelShown(field) {}
+        assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
+        assertEquals(1, fb.copiedNotified)
+    }
+
+    @Test fun placeholderIdWithMatchingMetadataCommits() {
+        val field = FieldTarget("com.app", 0, 1, 6, "Meddelande")
+        val sink = FakeSink(field); co.sink = sink
+        co.onPanelShown(field) {}
+        assertEquals(Delivery.COMMITTED, co.deliver(result("hej")))
+    }
+
+    @Test fun reusedValidIdWithChangedEditorMetadataGoesToClipboard() {
+        val sink = FakeSink(fieldA.copy(inputType = 2)); co.sink = sink
+        co.onPanelShown(fieldA) {}
+        assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
+    }
+
     @Test fun clipboardWhilePanelVisibleSwitchesBack() {
         val sink = FakeSink(fieldB, visible = true); co.sink = sink
         co.onPanelShown(fieldA) {}

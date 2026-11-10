@@ -50,7 +50,8 @@ class DictationRuntime private constructor(app: Context) {
         }
 
         override fun notifyNothingHeard() {
-            DictationNotifications.postResult(app, "Viska hörde ingen text")
+            if (DictationNotifications.canNotify(app)) DictationNotifications.postResult(app, "Viska hörde ingen text")
+            else Toast.makeText(app, "Viska hörde ingen text", Toast.LENGTH_LONG).show()
         }
     }
 

@@ -28,6 +28,7 @@ class RecognizeSpeechActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         controller = DictationController(this, lifecycleScope)
+        if (savedInstanceState != null) { finishCancelled(); return }
         setContent {
             ViskaTheme { DictationPanel(controller, onCancel = { controller.cancel(); finishCancelled() }) }
         }
@@ -46,9 +47,7 @@ class RecognizeSpeechActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) {
-            if (controller.hasMicPermission()) begin() else permission.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        if (controller.hasMicPermission()) begin() else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun begin() {

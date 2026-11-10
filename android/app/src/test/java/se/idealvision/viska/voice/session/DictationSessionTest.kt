@@ -314,15 +314,40 @@ class DictationSessionTest {
         assertEquals("Värden har ingen modell installerad för engelska", (s.state.value as SessionState.Error).message)
     }
 
-    @Test fun missingServerAndTokenErrorOnStop() {
+    @Test fun missingServerAndTokenFailBeforeRecording() {
         val s = session()
-        s.start(cfg.copy(server = null)); s.onAudio(frame()); s.stop()
-        assertEquals("Ingen server aktiverad", (s.state.value as SessionState.Error).message)
-        s.start(cfg.copy(server = selected.copy(url = ""))); s.stop()
-        assertEquals("Ingen server aktiverad", (s.state.value as SessionState.Error).message)
-        s.start(cfg.copy(server = selected.copy(token = ""))); s.stop()
-        assertEquals("Ange token för servern i Viska Voice-inställningarna.", (s.state.value as SessionState.Error).message)
+        s.start(cfg.copy(server = null))
+        assertEquals("Ingen server är vald. Öppna Viska Voice och parkoppla med din värd.", (s.state.value as SessionState.Error).message)
+        s.onAudio(frame()); assertEquals(0L, s.bufferedBytes)
+        s.start(cfg.copy(server = selected.copy(url = "")))
+        assertEquals("Ingen server är vald. Öppna Viska Voice och parkoppla med din värd.", (s.state.value as SessionState.Error).message)
+        s.start(cfg.copy(server = selected.copy(token = "")))
+        assertEquals("Servern saknar token. Öppna Viska Voice och ange den i serverns kort.", (s.state.value as SessionState.Error).message)
         assertTrue(ft.conns.isEmpty())
+    }
+
+    @Test fun backPressureStallAfterStopFailsBeforeEndIsSent() {
+        val s = DictationSession(ft, scope, maxQueuedBytes = 100, queuePollMs = 10,
+            uploadStallMs = 80, autoRecover = false)
+        s.start(cfg); repeat(3) { s.onAudio(frame()) }
+        val c = ft.conns.single(); c.queued = 1000; c.listener.onOpen()
+        s.stop()
+        waitFor { s.state.value is SessionState.Error }
+        assertEquals("Kunde inte nå servern: Uppladdningen till servern står still",
+            (s.state.value as SessionState.Error).message)
+        assertFalse(c.texts.any { it.contains("\"type\":\"end\"") })
+    }
+
+    @Test fun recordingIsNotAbortedByBackPressureStall() {
+        val s = DictationSession(ft, scope, maxQueuedBytes = 100, queuePollMs = 10,
+            uploadStallMs = 80, autoRecover = false)
+        s.start(cfg); s.onAudio(frame())
+        val c = ft.conns.single(); c.queued = 1000; c.listener.onOpen()
+        Thread.sleep(180)
+        assertEquals(SessionState.Recording, s.state.value)
+        c.queued = 0; s.stop()
+        waitFor { c.texts.any { it.contains("\"type\":\"end\"") } }
+        assertTrue(c.texts.any { it.contains("\"type\":\"end\"") })
     }
 
     @Test fun backPressureDefersFlush() {

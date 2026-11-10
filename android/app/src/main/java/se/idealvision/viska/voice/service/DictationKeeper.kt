@@ -7,12 +7,14 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.widget.Toast
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import se.idealvision.viska.voice.session.CallGuard
 import se.idealvision.viska.voice.session.DictationRuntime
+import se.idealvision.viska.voice.session.DictationSession
 import se.idealvision.viska.voice.session.SessionState
 
 /**
@@ -44,6 +46,7 @@ class DictationKeeper(
         finished = false
         if (!controller.isBusy()) {
             if (!controller.hasMicPermission()) { failStart("Mikrofontillstånd saknas"); return }
+            DictationSession.invalidConfig(controller.prefs.sessionConfig())?.let { failStart(it); return }
             try {
                 controller.begin { cfg -> if (lang != null) cfg.copy(lang = lang) else cfg }
             } catch (e: Exception) {
@@ -98,7 +101,8 @@ class DictationKeeper(
                     if (ongoingNotification) DictationNotifications.update(ctx, DictationNotifications.error(ctx, s.message, true))
                 } else {
                     controller.end()
-                    DictationNotifications.postResult(ctx, s.message)
+                    if (DictationNotifications.canNotify(ctx)) DictationNotifications.postResult(ctx, s.message)
+                    else Toast.makeText(ctx, s.message, Toast.LENGTH_LONG).show()
                     finish()
                 }
             }
