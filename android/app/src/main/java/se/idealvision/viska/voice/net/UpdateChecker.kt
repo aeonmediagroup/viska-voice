@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.net
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -13,7 +15,7 @@ import java.util.concurrent.TimeUnit
 sealed interface UpdateResult {
     data object UpToDate : UpdateResult
     data class Available(val version: String, val url: String = UpdateChecker.DOWNLOAD_URL) : UpdateResult
-    data class Failed(val message: String) : UpdateResult
+    data class Failed(val message: UiText) : UpdateResult
 }
 
 class UpdateChecker(
@@ -22,11 +24,11 @@ class UpdateChecker(
     suspend fun check(currentVersion: String): UpdateResult = withContext(Dispatchers.IO) {
         try {
             client.newCall(Request.Builder().url(MANIFEST_URL).build()).execute().use { response ->
-                if (!response.isSuccessful) UpdateResult.Failed("HTTP ${response.code}")
+                if (!response.isSuccessful) UpdateResult.Failed(UiText.Res(R.string.http_error, listOf(response.code)))
                 else parse(response.body?.string().orEmpty(), currentVersion)
             }
         } catch (_: Exception) {
-            UpdateResult.Failed("nätverksfel eller tidsgräns")
+            UpdateResult.Failed(UiText.Res(R.string.update_network_error))
         }
     }
 
@@ -59,14 +61,14 @@ class UpdateChecker(
             val version = (voice?.get("version") as? JsonPrimitive)?.contentOrNull
             val apk = voice?.get("apk") as? JsonObject
             val file = (apk?.get("file") as? JsonPrimitive)?.contentOrNull
-            if (version.isNullOrBlank() || file.isNullOrBlank()) UpdateResult.Failed("ogiltigt versionssvar")
+            if (version.isNullOrBlank() || file.isNullOrBlank()) UpdateResult.Failed(UiText.Res(R.string.invalid_version_response))
             else when (compareVersions(version, currentVersion)) {
-                null -> UpdateResult.Failed("ogiltigt versionsnummer")
+                null -> UpdateResult.Failed(UiText.Res(R.string.invalid_version_number))
                 1 -> UpdateResult.Available(version)
                 else -> UpdateResult.UpToDate
             }
         } catch (_: Exception) {
-            UpdateResult.Failed("ogiltigt versionssvar")
+            UpdateResult.Failed(UiText.Res(R.string.invalid_version_response))
         }
     }
 }

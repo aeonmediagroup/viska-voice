@@ -1,5 +1,6 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -32,7 +33,7 @@ class DictationRuntime private constructor(app: Context) {
     private class ClipboardFallback(private val app: Context) : FallbackOutput {
         override fun copyToClipboard(text: String) {
             val cm = app.getSystemService(ClipboardManager::class.java) ?: return
-            val clip = ClipData.newPlainText("Viska Voice", text)
+            val clip = ClipData.newPlainText(app.getString(R.string.app_name), text)
             // Marked sensitive so Android does not preview the dictated text in the clipboard overlay.
             clip.description.extras = PersistableBundle().apply {
                 putBoolean(
@@ -45,13 +46,13 @@ class DictationRuntime private constructor(app: Context) {
 
         override fun notifyCopied() {
             // A notification when allowed, otherwise a toast so the user still learns where the text went.
-            if (DictationNotifications.canNotify(app)) DictationNotifications.postResult(app, "Texten kopierad – klistra in där du vill")
-            else Toast.makeText(app, "Texten kopierad – klistra in där du vill", Toast.LENGTH_LONG).show()
+            if (DictationNotifications.canNotify(app)) DictationNotifications.postResult(app, app.getString(R.string.copied_notice))
+            else Toast.makeText(app, app.getString(R.string.copied_notice), Toast.LENGTH_LONG).show()
         }
 
         override fun notifyNothingHeard() {
-            if (DictationNotifications.canNotify(app)) DictationNotifications.postResult(app, "Viska hörde ingen text")
-            else Toast.makeText(app, "Viska hörde ingen text", Toast.LENGTH_LONG).show()
+            if (DictationNotifications.canNotify(app)) DictationNotifications.postResult(app, app.getString(R.string.nothing_heard))
+            else Toast.makeText(app, app.getString(R.string.nothing_heard), Toast.LENGTH_LONG).show()
         }
     }
 

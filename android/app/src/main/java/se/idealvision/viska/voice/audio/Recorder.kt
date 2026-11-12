@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.audio
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -9,7 +11,7 @@ import kotlin.concurrent.thread
 /** Records 16 kHz mono PCM16 and delivers exact 100 ms frames (3200 bytes) on a worker thread. */
 class Recorder(
     private val onFrame: (ByteArray) -> Unit,
-    private val onError: (String) -> Unit,
+    private val onError: (UiText) -> Unit,
     private val onFinished: () -> Unit = {},
 ) {
     @Volatile private var running = false
@@ -35,11 +37,11 @@ class Recorder(
             )
         } catch (e: Exception) {
             running = false
-            onError("Kunde inte starta mikrofonen"); return
+            onError(UiText.Res(R.string.cannot_start_microphone)); return
         }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release(); running = false
-            onError("Mikrofonen kunde inte initieras"); return
+            onError(UiText.Res(R.string.microphone_not_initialized)); return
         }
         try {
             rec.startRecording()
@@ -47,7 +49,7 @@ class Recorder(
             var filled = 0
             while (running) {
                 val n = rec.read(buf, filled, FRAME_BYTES - filled)
-                if (n < 0) { onError("Mikrofonfel ($n)"); break }
+                if (n < 0) { onError(UiText.Res(R.string.microphone_error_code, listOf(n))); break }
                 filled += n
                 if (filled == FRAME_BYTES) {
                     onFrame(buf)
@@ -56,7 +58,7 @@ class Recorder(
                 }
             }
         } catch (t: Throwable) {
-            onError("Mikrofonfel: ${t.message}")
+            onError(UiText.Res(R.string.microphone_error_detail, listOf(UiText.Raw(t.message ?: t.javaClass.simpleName))))
         } finally {
             try { rec.stop() } catch (_: Exception) {}
             rec.release()

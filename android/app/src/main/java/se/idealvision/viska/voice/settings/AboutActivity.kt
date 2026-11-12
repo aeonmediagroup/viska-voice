@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.settings
 
+import se.idealvision.viska.voice.R
+import androidx.compose.ui.res.stringResource
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,14 +29,14 @@ class AboutActivity : ComponentActivity() {
                         Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Om appen / Licenser", style = MaterialTheme.typography.headlineMedium)
-                        Text("Viska Voice, version $version")
-                        Text(LegalText.PRIVACY_TITLE, style = MaterialTheme.typography.titleMedium)
-                        Text(LegalText.PRIVACY)
-                        Text("Licens", style = MaterialTheme.typography.titleMedium)
-                        Text(LegalText.LICENSE_SUMMARY)
-                        Text("Tredjepartskomponenter", style = MaterialTheme.typography.titleMedium)
-                        LegalText.THIRD_PARTY.forEach { Text("• $it") }
+                        Text(stringResource(R.string.about_licenses), style = MaterialTheme.typography.headlineMedium)
+                        Text(stringResource(R.string.about_version, version))
+                        Text(stringResource(R.string.privacy_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.privacy_text))
+                        Text(stringResource(R.string.license), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.license_summary))
+                        Text(stringResource(R.string.third_party), style = MaterialTheme.typography.titleMedium)
+                        LegalText.THIRD_PARTY.forEach { Text(stringResource(R.string.third_party_item, stringResource(it))) }
                     }
                 }
             }

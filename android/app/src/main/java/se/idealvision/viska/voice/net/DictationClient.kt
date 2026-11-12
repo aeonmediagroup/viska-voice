@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.net
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -28,9 +30,9 @@ class DictationClient(
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = listener.onClosed()
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val msg = when (response?.code) {
-                    401 -> "Fel token (401)"
-                    null -> t.message ?: t.javaClass.simpleName
-                    else -> "HTTP ${response.code}"
+                    401 -> UiText.Res(R.string.invalid_token_401_capital)
+                    null -> UiText.Res(R.string.external_error, listOf(UiText.Raw(t.message ?: t.javaClass.simpleName)))
+                    else -> UiText.Res(R.string.http_error, listOf(response.code))
                 }
                 listener.onFailure(msg)
             }

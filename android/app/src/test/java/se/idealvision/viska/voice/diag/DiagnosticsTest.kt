@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiagnosticsTest {
+    private val labels = DiagnosticsLabels("Viska Voice diagnostics", "Error", "No recording start information has been saved yet.", "Selected path", "none", "Attempt", "FAILED", "cause")
     private val device = DeviceInfo(36, "google/husky/husky:16/BP4A.1:user/release-keys", 35, "0.5.1")
 
     private fun deepThrow(n: Int) { if (n == 0) throw SecurityException("Starting FGS with type microphone") else deepThrow(n - 1) }
@@ -23,14 +24,14 @@ class DiagnosticsTest {
     }
 
     @Test fun reportHasDeviceFactsAndEveryAttempt() {
-        val text = DiagnosticsFormatter.format(listOf(entry()), device, "Kunde inte starta")
+        val text = DiagnosticsFormatter.format(listOf(entry()), device, labels, "Kunde inte starta")
         assertTrue("SDK_INT: 36" in text)
         assertTrue("targetSdk: 35" in text)
         assertTrue(device.fingerprint in text)
-        assertTrue("Försök a: MISSLYCKADES" in text)
+        assertTrue("Attempt a: FAILED" in text)
         assertTrue("java.lang.SecurityException: Starting FGS with type microphone" in text)
-        assertTrue("Försök b: OK" in text)
-        assertTrue("Fel: Kunde inte starta" in text)
+        assertTrue("Attempt b: OK" in text)
+        assertTrue("Error: Kunde inte starta" in text)
     }
 
     @Test fun containsNoTokenOrTranscriptFields() {
@@ -40,7 +41,7 @@ class DiagnosticsTest {
                 assertFalse("${c.simpleName}.${f.name}", f.name.contains("token", true) || f.name.contains("transcript", true) || f.name.contains("text", true))
             }
         }
-        val text = DiagnosticsFormatter.format(listOf(entry()), device) + DiagnosticsFormatter.encode(listOf(entry()))
+        val text = DiagnosticsFormatter.format(listOf(entry()), device, labels) + DiagnosticsFormatter.encode(listOf(entry()))
         assertFalse(text.contains("token", ignoreCase = true))
         assertFalse(text.contains("wss://"))
     }

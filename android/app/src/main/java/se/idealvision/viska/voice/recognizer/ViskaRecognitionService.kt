@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.recognizer
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognitionService
@@ -66,8 +68,8 @@ class ViskaRecognitionService : RecognitionService() {
                     }
                     is SessionState.Error -> {
                         finish()
-                        cb.error(if (s.message == "En annan diktering pågår redan." ||
-                            s.message == "Mikrofonen är upptagen. Försök igen.") SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                        cb.error(if (s.message == UiText.Res(R.string.dictation_busy) ||
+                            s.message == UiText.Res(R.string.microphone_busy)) SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                             else SpeechRecognizer.ERROR_NETWORK)
                     }
                     else -> Unit

@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -70,13 +72,13 @@ class DictationController(
         if (invalid != null) { session.failToStart(invalid); return }
         // Only our own previous reader may be waited for; another controller must fail immediately.
         if (previousOwner != null && !RecordingGate.isOwnedBy(previousOwner) && previous?.isFinished == false) {
-            session.failToStart("Mikrofonen är upptagen. Försök igen."); return
+            session.failToStart(UiText.Res(R.string.microphone_busy)); return
         }
         val waitingForPrevious = previousOwner != null && previous?.isFinished == false
         val owner = Any()
         if (!waitingForPrevious) {
             if (!RecordingGate.tryAcquire(owner)) {
-                session.failToStart("En annan diktering pågår redan."); return
+                session.failToStart(UiText.Res(R.string.dictation_busy)); return
             }
         }
         _lang.value = cfg.lang
@@ -89,11 +91,11 @@ class DictationController(
                     val remaining = ((deadline - System.nanoTime()) / 1_000_000).coerceAtLeast(0)
                     val finished = remaining > 0 && withContext(Dispatchers.IO) { previous!!.awaitFinished(remaining) }
                     if (!finished) {
-                        session.reset(); session.failToStart("Mikrofonen är upptagen. Försök igen.")
+                        session.reset(); session.failToStart(UiText.Res(R.string.microphone_busy))
                         return@launch
                     }
                     if (!RecordingGate.tryAcquire(owner)) {
-                        session.reset(); session.failToStart("En annan diktering pågår redan.")
+                        session.reset(); session.failToStart(UiText.Res(R.string.dictation_busy))
                         return@launch
                     }
                 }
@@ -124,7 +126,7 @@ class DictationController(
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 if (started) recorder?.stop() else RecordingGate.release(owner)
-                session.abort("Kunde inte starta mikrofonen", retryable = false)
+                session.abort(UiText.Res(R.string.cannot_start_microphone), retryable = false)
             } finally {
                 if (!started) {
                     if (recordingOwner === owner) { recordingOwner = null; recorder = null }

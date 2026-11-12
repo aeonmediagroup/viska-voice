@@ -1,5 +1,9 @@
 package se.idealvision.viska.voice.ime
 
+import androidx.compose.ui.res.stringResource
+import se.idealvision.viska.voice.ui.resolve
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.view.View
@@ -164,7 +168,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             controller.prefs.rememberLanguage(lang)
             selector.start(lang) { e ->
                 // Even the last resort failed; the exception is in the diagnostics.
-                controller.session.failToStart("Kunde inte starta inspelningen (${e.javaClass.simpleName})")
+                controller.session.failToStart(UiText.Res(R.string.cannot_start_recording_detail, listOf(e.javaClass.simpleName)))
                 coordinator.startHandled()
             }
         }
@@ -186,16 +190,16 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         val parts = ArrayList<String>()
         if (controller.prefs.showTimings) r.timings?.let { t ->
             val bits = listOfNotNull(
-                t.asrMs?.let { "tolkning $it ms" },
-                t.proofMs?.takeIf { r.proofreadApplied }?.let { "korrektur $it ms" },
-                t.totalMs?.let { "totalt $it ms" },
+                t.asrMs?.let { getString(R.string.timing_asr, it) },
+                t.proofMs?.takeIf { r.proofreadApplied }?.let { getString(R.string.timing_proof, it) },
+                t.totalMs?.let { getString(R.string.timing_total, it) },
             )
             if (bits.isNotEmpty()) parts += bits.joinToString(" · ")
         }
         if (r.warning != null && !r.proofreadApplied) {
-            parts.add(0, "Korrekturen misslyckades (${r.warning}) – råtext infogad")
+            parts.add(0, getString(R.string.proofread_failed, r.warning))
         }
-        r.notice?.let { parts.add(0, it) }
+        r.notice?.let { parts.add(0, it.resolve(this)) }
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
@@ -229,9 +233,9 @@ private fun PermissionPanel(onOpen: () -> Unit, onCancel: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Viska Voice saknar tillstånd att använda mikrofonen.", style = MaterialTheme.typography.bodyLarge)
-            Button(onClick = onOpen) { Text("Öppna inställningar") }
-            TextButton(onClick = onCancel) { Text("Avbryt") }
+            Text(stringResource(R.string.permission_panel), style = MaterialTheme.typography.bodyLarge)
+            Button(onClick = onOpen) { Text(stringResource(R.string.open_settings)) }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }
 }

@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlin.math.abs
 
 /** Pure helpers for the silence/max-length settings and the host's 600 s protocol limit. */
@@ -40,7 +42,7 @@ object DictationLimits {
     }
 
     /** "0:25 kvar" */
-    fun formatRemaining(seconds: Int) = "%d:%02d kvar".format(seconds / 60, seconds % 60)
+    fun formatRemaining(seconds: Int) = UiText.Res(R.string.remaining, listOf(seconds / 60, seconds % 60))
 
     fun formatClock(ms: Long): String {
         val s = ms / 1000
@@ -48,10 +50,10 @@ object DictationLimits {
     }
 
     /** Ongoing-notification title while recording. */
-    fun recordingTitle(audioMs: Long, maxMs: Long): String {
-        val base = "Viska spelar in – ${formatClock(audioMs)}"
-        val warn = warnSeconds(audioMs, maxMs) ?: return base
-        return "$base · ${formatRemaining(warn)}"
+    fun recordingTitle(audioMs: Long, maxMs: Long): UiText {
+        val clock = formatClock(audioMs)
+        val warn = warnSeconds(audioMs, maxMs) ?: return UiText.Res(R.string.recording_title, listOf(clock))
+        return UiText.Res(R.string.recording_title_remaining, listOf(clock, formatRemaining(warn)))
     }
 }
 

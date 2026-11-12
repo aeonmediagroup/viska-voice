@@ -66,6 +66,9 @@ import se.idealvision.viska.voice.net.Protocol
 import se.idealvision.viska.voice.net.ServerConfig
 import se.idealvision.viska.voice.net.UpdateChecker
 import se.idealvision.viska.voice.net.UpdateResult
+import se.idealvision.viska.voice.R
+import androidx.compose.ui.res.stringResource
+import se.idealvision.viska.voice.ui.resolve
 import se.idealvision.viska.voice.BuildConfig
 import se.idealvision.viska.voice.ui.ViskaTheme
 
@@ -151,7 +154,7 @@ private fun SettingsScreen(
         val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
             ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
         if (PairingLink.parse(clip) == null) {
-            android.widget.Toast.makeText(ctx, "Urklipp innehåller ingen giltig parkopplingslänk", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(ctx, ctx.getString(R.string.clipboard_invalid), android.widget.Toast.LENGTH_LONG).show()
         } else {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(clip!!.trim()), ctx, PairActivity::class.java))
         }
@@ -162,50 +165,47 @@ private fun SettingsScreen(
             Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Viska Voice", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
 
             // ---- Setup guide ----
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Installationsguide", style = MaterialTheme.typography.titleMedium)
-                    Text("1. Ge Viska Voice tillstånd att använda mikrofonen.")
+                    Text(stringResource(R.string.setup_guide), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.setup_microphone))
                     Button(onClick = requestMic, enabled = !micGranted) {
-                        Text(if (micGranted) "Mikrofon: tillåten" else "Ge mikrofontillstånd")
+                        Text(if (micGranted) stringResource(R.string.microphone_allowed) else stringResource(R.string.grant_microphone))
                     }
                     if (Build.VERSION.SDK_INT >= 33) {
-                        Text("Tillåt notiser så att du kan stoppa eller avbryta en pågående inspelning från notisen.")
+                        Text(stringResource(R.string.setup_notifications))
                         Button(onClick = requestNotif, enabled = !notifGranted) {
-                            Text(if (notifGranted) "Notiser: tillåtna" else "Ge notistillstånd")
+                            Text(if (notifGranted) stringResource(R.string.notifications_allowed) else stringResource(R.string.grant_notifications))
                         }
                     }
-                    Text("2. Aktivera Viska Voice som inmatningsmetod.")
+                    Text(stringResource(R.string.setup_input_method))
                     Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) {
-                        Text("Öppna tangentbordsinställningar")
+                        Text(stringResource(R.string.open_keyboard_settings))
                     }
-                    Text("Parkoppla med din dator: skanna QR-koden i Viska på datorn.")
+                    Text(stringResource(R.string.setup_pair))
                     Button(onClick = { ctx.startActivity(Intent(ctx, se.idealvision.viska.voice.scan.ScanActivity::class.java)) }) {
-                        Text("Skanna QR-kod")
+                        Text(stringResource(R.string.scan_qr))
                     }
                     Text(
-                        "3. Öppna FUTO Keyboards inställningar → Röstinmatning och slå på " +
-                            "\"Disable built-in voice input\". Stäng av andra röstinmatningar, t.ex. " +
-                            "FUTO Voice Input, eftersom FUTO väljer den första röstmetoden den hittar."
+                        stringResource(R.string.setup_futo)
                     )
                 }
             }
 
             // ---- Servers: one selected server, each with its own token ----
-            Text("Server", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.server_heading), style = MaterialTheme.typography.titleMedium)
             if (servers.isEmpty()) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Parkoppla med din Viska-värd", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.pair_host), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Slå på värdläget i Viska på datorn, eller kör viska-server pair på din " +
-                                "Viska Server. Skanna sedan QR-koden som visas."
+                            stringResource(R.string.setup_host)
                         )
-                        Button(onClick = scanQr) { Text("Skanna QR-kod") }
-                        OutlinedButton(onClick = pasteLink) { Text("Klistra in länk") }
+                        Button(onClick = scanQr) { Text(stringResource(R.string.scan_qr)) }
+                        OutlinedButton(onClick = pasteLink) { Text(stringResource(R.string.paste_link)) }
                     }
                 }
             }
@@ -228,41 +228,40 @@ private fun SettingsScreen(
                 val index = prefs.addServer(ServerConfig("", ""))
                 prefs.setActive(index); activeIndex = index
                 servers.add(prefs.servers.last())
-            }) { Text("Lägg till server") }
+            }) { Text(stringResource(R.string.add_server)) }
             Text(
-                "Har du flera servrar, till exempel hemma och på jobbet? Lägg till dem här och välj vilken som används.",
+                stringResource(R.string.multiple_servers),
                 style = MaterialTheme.typography.bodySmall,
             )
             if (servers.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = scanQr) { Text("Skanna QR-kod") }
-                    OutlinedButton(onClick = pasteLink) { Text("Klistra in länk") }
+                    OutlinedButton(onClick = scanQr) { Text(stringResource(R.string.scan_qr)) }
+                    OutlinedButton(onClick = pasteLink) { Text(stringResource(R.string.paste_link)) }
                 }
             }
 
             HorizontalDivider()
-            Text("Språk", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.language_heading), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    LanguageResolver.SETTING_LAST to "Senast använda (rekommenderas)",
-                    "sv" to "Svenska", "en" to "Engelska", "auto" to "Auto",
+                    LanguageResolver.SETTING_LAST to stringResource(R.string.last_used),
+                    "sv" to stringResource(R.string.swedish), "en" to stringResource(R.string.english), "auto" to stringResource(R.string.auto),
                 ).forEach { (code, name) ->
                     FilterChip(selected = lang == code, onClick = { lang = code; prefs.language = code }, label = { Text(name) })
                 }
             }
             Text(
-                "Varje diktering börjar på det språk du använde sist, om inte tangentbordet uppger sitt språk " +
-                    "och \"Följ tangentbordets språk\" är på. Språkchipen i inspelningspanelen sparar ditt val.",
+                stringResource(R.string.language_help),
                 style = MaterialTheme.typography.bodySmall,
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Följ tangentbordets språk", Modifier.weight(1f))
+                Text(stringResource(R.string.follow_keyboard), Modifier.weight(1f))
                 Switch(checked = follow, onCheckedChange = { follow = it; prefs.followKeyboard = it })
             }
-            Text("Språk som följer tangentbordet", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.follow_languages), style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("sv" to "Svenska", "en" to "Engelska").forEach { (code, name) ->
+                listOf("sv" to stringResource(R.string.swedish), "en" to stringResource(R.string.english)).forEach { (code, name) ->
                     FilterChip(
                         selected = code in followLangs, enabled = follow,
                         onClick = {
@@ -274,9 +273,9 @@ private fun SettingsScreen(
                 }
             }
 
-            Text("Standardläge", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.default_mode), style = MaterialTheme.typography.titleMedium)
             SingleChoiceSegmentedButtonRow {
-                val modes = listOf(ProofreadMode.OFF to "Rå", ProofreadMode.INTUITIVE to "Intuitiv")
+                val modes = listOf(ProofreadMode.OFF to stringResource(R.string.raw_mode), ProofreadMode.INTUITIVE to stringResource(R.string.intuitive_mode))
                 modes.forEachIndexed { i, (m, name) ->
                     SegmentedButton(
                         selected = proof == m, onClick = { proof = m; prefs.proofread = m },
@@ -285,7 +284,7 @@ private fun SettingsScreen(
                 }
             }
 
-            Text("Egen korrekturprompt", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.custom_prompt), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = proofPrompt,
                 onValueChange = {
@@ -294,75 +293,73 @@ private fun SettingsScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3, maxLines = 8,
-                placeholder = { Text("Tomt: värdens egen prompt används") },
+                placeholder = { Text(stringResource(R.string.prompt_placeholder)) },
                 supportingText = {
                     Text(
-                        "Ersätter instruktionerna för intuitiv korrekturläsning när värden stöder det. " +
-                            "Lämna tomt för att använda värdens standard. ${proofPrompt.length}/${Protocol.MAX_PROMPT_CHARS}"
+                        stringResource(R.string.prompt_help, proofPrompt.length, Protocol.MAX_PROMPT_CHARS)
                     )
                 },
             )
 
-            Text("Medan du pratar", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.while_speaking), style = MaterialTheme.typography.titleMedium)
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Transkribera medan jag pratar", Modifier.weight(1f))
+                    Text(stringResource(R.string.progressive), Modifier.weight(1f))
                     Switch(checked = progressive, onCheckedChange = { progressive = it; prefs.progressive = it })
                 }
                 Text(
-                    "Värden börjar transkribera vid pauser medan du fortfarande pratar, så att väntan efteråt blir kort. Kräver att värden har funktionen påslagen.",
+                    stringResource(R.string.progressive_desc),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Visa texten medan jag pratar", Modifier.weight(1f))
+                    Text(stringResource(R.string.show_partials), Modifier.weight(1f))
                     Switch(checked = showPartials, enabled = progressive,
                         onCheckedChange = { showPartials = it; prefs.showPartials = it })
                 }
-                Text("Visar det som hittills har transkriberats i inspelningspanelen.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.show_partials_desc), style = MaterialTheme.typography.bodySmall)
             }
 
-            Text("Stoppa efter tystnad", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.stop_after_silence), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DictationLimits.SILENCE_OPTIONS.forEach { sec ->
                     FilterChip(
                         selected = silence == sec,
                         onClick = { silence = sec; prefs.silenceSeconds = sec },
-                        label = { Text(if (sec == 0) "Av" else "$sec s") },
+                        label = { Text(if (sec == 0) stringResource(R.string.off) else stringResource(R.string.seconds_short, sec)) },
                     )
                 }
             }
 
-            Text("Maxlängd för en diktering", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.max_length), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DictationLimits.MAX_MINUTES_OPTIONS.forEach { min ->
                     FilterChip(
                         selected = maxMinutes == min,
                         onClick = { maxMinutes = min; prefs.maxMinutes = min },
-                        label = { Text("$min min") },
+                        label = { Text(stringResource(R.string.minutes_short, min)) },
                     )
                 }
             }
             Text(
-                "När tiden är slut stoppas inspelningen och tolkas som om du tryckt Stoppa. Längsta möjliga är 10 minuter (värdens gräns).",
+                stringResource(R.string.max_length_desc),
                 style = MaterialTheme.typography.bodySmall,
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Visa tider efter diktering", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.show_timings), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 androidx.compose.material3.Switch(checked = showTimings, onCheckedChange = { showTimings = it; prefs.showTimings = it })
             }
 
             HorizontalDivider()
-            Text("Diagnostik", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.diagnostics), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Teknisk information om hur inspelningen startades, för felsökning. Innehåller enhetsmodell " +
-                    "och felmeddelanden, aldrig token, servrar eller dikterad text.",
+                stringResource(R.string.diagnostics_help),
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
-                Text(if (showDiagnostics) "Dölj diagnostik ▾" else "Visa diagnostik ▸")
+                Text(if (showDiagnostics) stringResource(R.string.diagnostics_hide) else stringResource(R.string.diagnostics_show))
             }
             if (showDiagnostics) {
                 Text(
@@ -370,16 +367,16 @@ private fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 )
-                OutlinedButton(onClick = { se.idealvision.viska.voice.ui.copyDiagnostics(ctx) }) { Text("Kopiera diagnostik") }
+                OutlinedButton(onClick = { se.idealvision.viska.voice.ui.copyDiagnostics(ctx) }) { Text(stringResource(R.string.copy_diagnostics)) }
             }
 
             HorizontalDivider()
-            Text(LegalText.PRIVACY_TITLE, style = MaterialTheme.typography.titleMedium)
-            Text(LegalText.PRIVACY)
+            Text(stringResource(R.string.privacy_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.privacy_text))
             OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, AboutActivity::class.java)) }) {
-                Text("Om appen / Licenser")
+                Text(stringResource(R.string.about_licenses))
             }
-            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.version_label, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onClick = {
                 checkingUpdate = true
                 updateResult = null
@@ -387,16 +384,16 @@ private fun SettingsScreen(
                     updateResult = updateChecker.check(BuildConfig.VERSION_NAME)
                     checkingUpdate = false
                 }
-            }, enabled = !checkingUpdate) { Text(if (checkingUpdate) "Söker…" else "Sök efter uppdatering") }
+            }, enabled = !checkingUpdate) { Text(if (checkingUpdate) stringResource(R.string.checking) else stringResource(R.string.check_updates)) }
             when (val result = updateResult) {
-                UpdateResult.UpToDate -> Text("Du har den senaste versionen.")
+                UpdateResult.UpToDate -> Text(stringResource(R.string.up_to_date))
                 is UpdateResult.Available -> {
-                    Text("Version ${result.version} finns att hämta.")
+                    Text(stringResource(R.string.available_version, result.version))
                     TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.url))) }) {
-                        Text("Öppna nedladdningssidan")
+                        Text(stringResource(R.string.open_download))
                     }
                 }
-                is UpdateResult.Failed -> Text("Kunde inte söka efter uppdatering: ${result.message}")
+                is UpdateResult.Failed -> Text(stringResource(R.string.update_failed, result.message.resolve(ctx)))
                 null -> Unit
             }
 
@@ -413,12 +410,13 @@ private fun ServerCard(
     server: ServerConfig, active: Boolean, startExpanded: Boolean,
     onSelect: () -> Unit, onChange: (ServerConfig) -> Unit, onRemove: () -> Unit,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(startExpanded) }
     var address by remember { mutableStateOf(server.url) }
     val addressInvalid = address.isNotBlank() && Protocol.displayUrl(address) == null
     var testing by remember { mutableStateOf(false) }
-    val results = remember { mutableStateListOf<String>() }
+    val results = remember { mutableStateListOf<se.idealvision.viska.voice.ui.UiText>() }
     val colors = MaterialTheme.colorScheme
     Card(
         Modifier.fillMaxWidth(),
@@ -435,20 +433,20 @@ private fun ServerCard(
                 RadioButton(selected = active, onClick = onSelect)
                 Column(Modifier.weight(1f)) {
                     Text(
-                        server.label.ifBlank { "Ny server" },
+                        server.label.ifBlank { stringResource(R.string.new_server) },
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        server.url.ifBlank { "Ingen adress än" },
+                        server.url.ifBlank { stringResource(R.string.no_address_yet) },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                     Text(
                         when {
-                            server.url.isBlank() -> "Ange adress och token"
-                            server.token.isBlank() -> "Token saknas"
-                            active -> "Används"
-                            else -> "Tryck på cirkeln för att använda den här"
+                            server.url.isBlank() -> stringResource(R.string.enter_address_token)
+                            server.token.isBlank() -> stringResource(R.string.token_missing)
+                            active -> stringResource(R.string.in_use)
+                            else -> stringResource(R.string.select_server_hint)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (server.url.isBlank() || server.token.isBlank()) colors.error else colors.primary,
@@ -458,20 +456,19 @@ private fun ServerCard(
             }
             if (expanded) {
                 OutlinedTextField(
-                    value = server.label, singleLine = true, label = { Text("Namn") },
-                    placeholder = { Text("Till exempel Hemma") },
+                    value = server.label, singleLine = true, label = { Text(stringResource(R.string.name)) },
+                    placeholder = { Text(stringResource(R.string.name_example)) },
                     onValueChange = { onChange(server.copy(label = it)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = address, singleLine = true, label = { Text("Serveradress") },
-                    placeholder = { Text("https://min-gpu.tailnet.ts.net") },
+                    value = address, singleLine = true, label = { Text(stringResource(R.string.server_address)) },
+                    placeholder = { Text(stringResource(R.string.server_url_example)) },
                     isError = addressInvalid,
                     supportingText = {
                         Text(
-                            if (addressInvalid) "Adressen ska börja med https://. Viska Voice skickar bara tal över krypterade anslutningar."
-                            else "Adressen till din Viska Server eller datorn som kör Viska som värd. " +
-                                "Tailscale-namn och egna HTTPS-domäner fungerar."
+                            if (addressInvalid) stringResource(R.string.invalid_secure_address)
+                            else stringResource(R.string.server_address_help)
                         )
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -483,11 +480,11 @@ private fun ServerCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = server.token, singleLine = true, label = { Text("Token") },
+                    value = server.token, singleLine = true, label = { Text(stringResource(R.string.token)) },
                     onValueChange = { onChange(server.copy(token = it.trim())) },
                     visualTransformation = PasswordVisualTransformation(),
                     supportingText = {
-                        Text("Visas av värden eller med viska-server pair. Sparas bara på den här telefonen.")
+                        Text(stringResource(R.string.token_help))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -501,11 +498,11 @@ private fun ServerCard(
                                 testing = false
                             }
                         },
-                    ) { Text(if (testing) "Testar…" else "Testa anslutning") }
+                    ) { Text(if (testing) stringResource(R.string.testing) else stringResource(R.string.test_connection)) }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onRemove) { Text("Ta bort", color = colors.error) }
+                    TextButton(onClick = onRemove) { Text(stringResource(R.string.remove), color = colors.error) }
                 }
-                results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                results.forEach { Text(it.resolve(ctx), style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }

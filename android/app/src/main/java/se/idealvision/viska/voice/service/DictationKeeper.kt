@@ -1,5 +1,8 @@
 package se.idealvision.viska.voice.service
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
+import se.idealvision.viska.voice.ui.resolve
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -45,12 +48,12 @@ class DictationKeeper(
     fun begin(lang: String?) {
         finished = false
         if (!controller.isBusy()) {
-            if (!controller.hasMicPermission()) { failStart("Mikrofontillstånd saknas"); return }
+            if (!controller.hasMicPermission()) { failStart(UiText.Res(R.string.microphone_permission_missing)); return }
             DictationSession.invalidConfig(controller.prefs.sessionConfig())?.let { failStart(it); return }
             try {
                 controller.begin { cfg -> if (lang != null) cfg.copy(lang = lang) else cfg }
             } catch (e: Exception) {
-                failStart("Kunde inte starta inspelningen (${e.javaClass.simpleName})"); return
+                failStart(UiText.Res(R.string.cannot_start_recording_detail, listOf(e.javaClass.simpleName))); return
             }
         }
         runtime.coordinator.startHandled()
@@ -73,7 +76,7 @@ class DictationKeeper(
         }
     }
 
-    private fun failStart(message: String) {
+    private fun failStart(message: UiText) {
         controller.session.failToStart(message)
         runtime.coordinator.startHandled()
         finish()
@@ -98,11 +101,11 @@ class DictationKeeper(
                 releaseAll()
                 if (s.retryable) {
                     // Keep the audio and the process alive so "Försök igen" works from the panel (and the notification).
-                    if (ongoingNotification) DictationNotifications.update(ctx, DictationNotifications.error(ctx, s.message, true))
+                    if (ongoingNotification) DictationNotifications.update(ctx, DictationNotifications.error(ctx, s.message.resolve(ctx), true))
                 } else {
                     controller.end()
-                    if (DictationNotifications.canNotify(ctx)) DictationNotifications.postResult(ctx, s.message)
-                    else Toast.makeText(ctx, s.message, Toast.LENGTH_LONG).show()
+                    if (DictationNotifications.canNotify(ctx)) DictationNotifications.postResult(ctx, s.message.resolve(ctx))
+                    else Toast.makeText(ctx, s.message.resolve(ctx), Toast.LENGTH_LONG).show()
                     finish()
                 }
             }

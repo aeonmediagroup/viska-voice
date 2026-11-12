@@ -1,6 +1,8 @@
 package se.idealvision.viska.voice.net
 
 import org.junit.Assert.*
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import org.junit.Test
 
 class UpdateCheckerTest {
@@ -18,7 +20,8 @@ class UpdateCheckerTest {
         assertEquals(UpdateChecker.DOWNLOAD_URL, (UpdateChecker.parse(manifest, "0.9.9") as UpdateResult.Available).url)
         assertEquals(UpdateResult.UpToDate, UpdateChecker.parse(manifest, "0.10.0"))
         assertEquals(UpdateResult.UpToDate, UpdateChecker.parse(manifest, "0.11.0"))
-        assertTrue(UpdateChecker.parse("""{"voice":{"version":"1.0","apk":{}}}""", "0.9") is UpdateResult.Failed)
-        assertTrue(UpdateChecker.parse("not json", "0.9") is UpdateResult.Failed)
+        assertEquals(UpdateResult.Failed(UiText.Res(R.string.invalid_version_response)), UpdateChecker.parse("""{"voice":{"version":"1.0","apk":{}}}""", "0.9"))
+        assertEquals(UpdateResult.Failed(UiText.Res(R.string.invalid_version_response)), UpdateChecker.parse("not json", "0.9"))
+        assertEquals(UpdateResult.Failed(UiText.Res(R.string.invalid_version_number)), UpdateChecker.parse(manifest, "bad-version"))
     }
 }

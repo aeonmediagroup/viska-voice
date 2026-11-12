@@ -1,5 +1,6 @@
 package se.idealvision.viska.voice.scan
 
+import se.idealvision.viska.voice.R
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -87,19 +88,17 @@ class ScanActivity : ComponentActivity() {
             setPadding(dp(24), dp(24), dp(24), dp(24))
         }
         col.addView(TextView(this).apply {
-            text = "Kameratillstånd nekades. Utan kameran kan appen inte skanna QR-koden. " +
-                "Ge Viska Voice tillstånd för kameran i appinställningarna, eller parkoppla genom att " +
-                "klistra in parkopplingslänken i stället."
+            text = getString(R.string.scanner_denied)
             setTextColor(Color.WHITE)
             textSize = 16f
         })
         col.addView(Button(this).apply {
-            text = "Öppna appinställningar"
+            text = getString(R.string.open_app_settings)
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }
         })
-        col.addView(Button(this).apply { text = "Avbryt"; setOnClickListener { finish() } })
+        col.addView(Button(this).apply { text = getString(R.string.cancel); setOnClickListener { finish() } })
         root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
@@ -116,7 +115,7 @@ class ScanActivity : ComponentActivity() {
         root.addView(FrameOverlay(this), FrameLayout.LayoutParams(-1, -1))
 
         val hint = TextView(this).apply {
-            text = "Rikta kameran mot parkopplingskoden i Viska på datorn"
+            text = getString(R.string.scanner_hint)
             setTextColor(Color.WHITE)
             textSize = 16f
             gravity = Gravity.CENTER
@@ -126,7 +125,7 @@ class ScanActivity : ComponentActivity() {
         root.addView(hint, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         messageView = TextView(this).apply {
-            text = "Det här är ingen Viska-parkopplingskod"
+            text = getString(R.string.scanner_not_pairing)
             setTextColor(Color.WHITE)
             setBackgroundColor(0xE6A3242F.toInt())
             gravity = Gravity.CENTER
@@ -141,16 +140,16 @@ class ScanActivity : ComponentActivity() {
             setPadding(dp(16), dp(16), dp(16), dp(32))
         }
         torchButton = Button(this).apply {
-            text = "Ficklampa"
+            text = getString(R.string.flashlight)
             isEnabled = false
             setOnClickListener {
                 torchOn = !torchOn
                 camera?.cameraControl?.enableTorch(torchOn)
-                text = if (torchOn) "Ficklampa: på" else "Ficklampa"
+                text = if (torchOn) getString(R.string.flashlight_on) else getString(R.string.flashlight)
             }
         }
         bar.addView(torchButton)
-        bar.addView(Button(this).apply { text = "Avbryt"; setOnClickListener { finish() } })
+        bar.addView(Button(this).apply { text = getString(R.string.cancel); setOnClickListener { finish() } })
         root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
     }
 
@@ -182,7 +181,7 @@ class ScanActivity : ComponentActivity() {
     }
 
     private fun showError() {
-        android.widget.Toast.makeText(this, "Kameran kunde inte startas", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, getString(R.string.camera_start_failed), android.widget.Toast.LENGTH_LONG).show()
         finish()
     }
 

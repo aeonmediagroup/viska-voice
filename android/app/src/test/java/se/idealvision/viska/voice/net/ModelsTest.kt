@@ -1,6 +1,8 @@
 package se.idealvision.viska.voice.net
 
 import org.junit.Assert.*
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import org.junit.Test
 
 class ModelsTest {
@@ -17,7 +19,7 @@ class ModelsTest {
 
     @Test fun tolerantOfMissingFieldsAndBadJson() {
         assertEquals(ModelsInfo(emptyMap(), emptyList()), (HealthChecker.parseModels("{}") as ModelsResult.Ok).info)
-        assertTrue(HealthChecker.parseModels("nope") is ModelsResult.Failed)
+        assertEquals(ModelsResult.Failed(UiText.Res(R.string.invalid_response)), HealthChecker.parseModels("nope"))
     }
 
     @Test fun modelsUrl() {

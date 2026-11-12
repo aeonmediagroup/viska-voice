@@ -1,5 +1,9 @@
 package se.idealvision.viska.voice.settings
 
+import se.idealvision.viska.voice.R
+import androidx.compose.ui.res.stringResource
+import se.idealvision.viska.voice.ui.UiText
+import se.idealvision.viska.voice.ui.resolve
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -44,7 +48,7 @@ class PairActivity : ComponentActivity() {
         setContent {
             ViskaTheme {
                 if (link == null) {
-                    Message("Ogiltig parkopplingslänk. Den ska börja med viska-voice://pair och innehålla en https-adress och en token.") { finish() }
+                    Message(stringResource(R.string.pair_invalid)) { finish() }
                 } else {
                     PairScreen(link, prefs) { finish() }
                 }
@@ -57,42 +61,43 @@ class PairActivity : ComponentActivity() {
 private fun Message(text: String, onClose: () -> Unit) {
     Scaffold { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Parkoppling", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
             Text(text)
-            Button(onClick = onClose) { Text("Stäng") }
+            Button(onClick = onClose) { Text(stringResource(R.string.close)) }
         }
     }
 }
 
 @Composable
 private fun PairScreen(link: PairingLink, prefs: ViskaPrefs, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var replaceActive by remember { mutableStateOf(prefs.activeServer != null) }
     var label by remember { mutableStateOf(link.defaultLabel) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
-    val results = remember { mutableStateListOf<String>() }
+    val results = remember { mutableStateListOf<UiText>() }
 
     Scaffold { pad ->
         Column(
             Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Parkoppling", style = MaterialTheme.typography.headlineMedium)
-            Text("Parkoppla med värd ${link.host}?", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.pair_host_question, link.host), style = MaterialTheme.typography.titleMedium)
             Text(link.url, style = MaterialTheme.typography.bodyMedium)
             if (!done) {
                 if (prefs.activeServer != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = replaceActive, onClick = { replaceActive = true })
-                    Text("Ersätt den valda servern")
+                    Text(stringResource(R.string.replace_server))
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = !replaceActive, onClick = { replaceActive = false })
-                    Text("Lägg till som ny server")
+                    Text(stringResource(R.string.add_new_server))
                 }
                 OutlinedTextField(
                     value = label, onValueChange = { label = it }, singleLine = true,
-                    label = { Text("Namn") }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.name)) }, modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -109,13 +114,13 @@ private fun PairScreen(link: PairingLink, prefs: ViskaPrefs, onClose: () -> Unit
                                 done = true
                             }
                         },
-                    ) { Text(if (busy) "Testar…" else "Parkoppla") }
-                    OutlinedButton(enabled = !busy, onClick = onClose) { Text("Avbryt") }
+                    ) { Text(if (busy) stringResource(R.string.testing) else stringResource(R.string.pair)) }
+                    OutlinedButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.cancel)) }
                 }
             } else {
-                Text("Parkopplad. Anslutningstest:", style = MaterialTheme.typography.titleSmall)
-                results.forEach { Text(it) }
-                Button(onClick = onClose) { Text("Klar") }
+                Text(stringResource(R.string.pair_complete), style = MaterialTheme.typography.titleSmall)
+                results.forEach { Text(it.resolve(ctx)) }
+                Button(onClick = onClose) { Text(stringResource(R.string.done_button)) }
             }
         }
     }

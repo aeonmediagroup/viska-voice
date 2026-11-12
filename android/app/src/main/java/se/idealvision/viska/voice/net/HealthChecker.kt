@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.net
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -21,7 +23,7 @@ data class HealthResult(
     val device: String? = null,
     val proofread: Boolean? = null,
     val proofreadReason: String? = null,
-    val error: String? = null,
+    val error: UiText? = null,
 )
 
 /** What a host reports on GET /v1/models: model per language and the models currently loaded. */
@@ -31,7 +33,7 @@ sealed interface ModelsResult {
     data class Ok(val info: ModelsInfo) : ModelsResult
     /** 404: the old standalone server has no /v1/models. */
     data object NotAvailable : ModelsResult
-    data class Failed(val error: String) : ModelsResult
+    data class Failed(val error: UiText) : ModelsResult
 }
 
 class HealthChecker(
@@ -42,34 +44,34 @@ class HealthChecker(
 ) {
     /** GET {base}/health (no token needed). Never throws. */
     suspend fun check(serverBase: String): HealthResult = withContext(Dispatchers.IO) {
-        val url = Protocol.healthUrl(serverBase) ?: return@withContext HealthResult(false, null, error = "Ogiltig adress")
+        val url = Protocol.healthUrl(serverBase) ?: return@withContext HealthResult(false, null, error = UiText.Res(R.string.invalid_address))
         val t0 = System.nanoTime()
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { r ->
                 val rtt = (System.nanoTime() - t0) / 1_000_000
-                if (!r.isSuccessful) return@use HealthResult(false, rtt, error = "HTTP ${r.code}")
+                if (!r.isSuccessful) return@use HealthResult(false, rtt, error = UiText.Res(R.string.http_error, listOf(r.code)))
                 parse(r.body?.string().orEmpty(), rtt)
             }
         } catch (e: Exception) {
-            HealthResult(false, null, error = e.message ?: e.javaClass.simpleName)
+            HealthResult(false, null, error = UiText.Res(R.string.external_error, listOf(UiText.Raw(e.message ?: e.javaClass.simpleName))))
         }
     }
 
     /** GET {base}/v1/models with the bearer token. Never throws; 404 is [ModelsResult.NotAvailable]. */
     suspend fun models(serverBase: String, token: String): ModelsResult = withContext(Dispatchers.IO) {
-        val url = Protocol.modelsUrl(serverBase) ?: return@withContext ModelsResult.Failed("Ogiltig adress")
+        val url = Protocol.modelsUrl(serverBase) ?: return@withContext ModelsResult.Failed(UiText.Res(R.string.invalid_address))
         try {
             val req = Request.Builder().url(url).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }.build()
             client.newCall(req).execute().use { r ->
                 when {
                     r.code == 404 -> ModelsResult.NotAvailable
-                    r.code == 401 -> ModelsResult.Failed("fel token (401)")
-                    !r.isSuccessful -> ModelsResult.Failed("HTTP ${r.code}")
+                    r.code == 401 -> ModelsResult.Failed(UiText.Res(R.string.invalid_token_401))
+                    !r.isSuccessful -> ModelsResult.Failed(UiText.Res(R.string.http_error, listOf(r.code)))
                     else -> parseModels(r.body?.string().orEmpty())
                 }
             }
         } catch (e: Exception) {
-            ModelsResult.Failed(e.message ?: e.javaClass.simpleName)
+            ModelsResult.Failed(UiText.Res(R.string.external_error, listOf(UiText.Raw(e.message ?: e.javaClass.simpleName))))
         }
     }
 
@@ -81,7 +83,7 @@ class HealthChecker(
             val loaded = (o["loaded"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             ModelsResult.Ok(ModelsInfo(eff, loaded))
         } catch (e: Exception) {
-            ModelsResult.Failed("Ogiltigt svar")
+            ModelsResult.Failed(UiText.Res(R.string.invalid_response))
         }
 
         fun parse(body: String, rtt: Long): HealthResult = try {
@@ -96,7 +98,7 @@ class HealthChecker(
                 proofreadReason = (o["proofread_reason"] as? JsonPrimitive)?.contentOrNull,
             )
         } catch (e: Exception) {
-            HealthResult(false, rtt, error = "Ogiltigt svar")
+            HealthResult(false, rtt, error = UiText.Res(R.string.invalid_response))
         }
     }
 }

@@ -52,28 +52,39 @@ data class DiagnosticsEntry(
     val chosen: String?,
 )
 
+data class DiagnosticsLabels(
+    val title: String,
+    val error: String,
+    val empty: String,
+    val selected: String,
+    val none: String,
+    val attempt: String,
+    val failed: String,
+    val cause: String,
+)
+
 object DiagnosticsFormatter {
-    fun format(entries: List<DiagnosticsEntry>, device: DeviceInfo, currentError: String? = null): String = buildString {
-        appendLine("Viska Voice diagnostik")
+    fun format(entries: List<DiagnosticsEntry>, device: DeviceInfo, labels: DiagnosticsLabels, currentError: String? = null): String = buildString {
+        appendLine(labels.title)
         appendLine("Version: ${device.appVersion}")
         appendLine("SDK_INT: ${device.sdkInt}, targetSdk: ${device.targetSdk}")
         appendLine("Build: ${device.fingerprint}")
-        if (currentError != null) appendLine("Fel: $currentError")
+        if (currentError != null) appendLine("${labels.error}: $currentError")
         if (entries.isEmpty()) {
             appendLine()
-            appendLine("Inga uppgifter om start av inspelning har sparats än.")
+            appendLine(labels.empty)
         }
         entries.asReversed().forEachIndexed { i, e ->
             appendLine()
             appendLine("--- Start ${i + 1} (${Instant.ofEpochMilli(e.timeMillis)}) ---")
             appendLine("SDK_INT: ${e.device.sdkInt}, targetSdk: ${e.device.targetSdk}, version: ${e.device.appVersion}")
             appendLine("Build: ${e.device.fingerprint}")
-            appendLine("Vald väg: ${e.chosen ?: "ingen"}")
+            appendLine("${labels.selected}: ${e.chosen ?: labels.none}")
             e.attempts.forEach { a ->
-                appendLine("Försök ${a.path}: ${if (a.ok) "OK" else "MISSLYCKADES"}")
+                appendLine("${labels.attempt} ${a.path}: ${if (a.ok) "OK" else labels.failed}")
                 if (!a.ok) {
                     appendLine("  ${a.exceptionClass}: ${a.message}")
-                    a.cause?.let { appendLine("  orsak: $it") }
+                    a.cause?.let { appendLine("  ${labels.cause}: $it") }
                     a.stack.forEach { appendLine("    $it") }
                 }
             }
@@ -151,6 +162,6 @@ class DiagnosticsLog(
         save(DiagnosticsFormatter.encode(next))
     }
 
-    fun report(device: DeviceInfo, currentError: String? = null): String =
-        DiagnosticsFormatter.format(entries(), device, currentError)
+    fun report(device: DeviceInfo, labels: DiagnosticsLabels, currentError: String? = null): String =
+        DiagnosticsFormatter.format(entries(), device, labels, currentError)
 }

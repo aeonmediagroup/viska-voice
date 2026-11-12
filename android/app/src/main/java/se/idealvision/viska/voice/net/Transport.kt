@@ -1,12 +1,14 @@
 package se.idealvision.viska.voice.net
 
+import se.idealvision.viska.voice.ui.UiText
+
 /** Callbacks from a transport connection. Called from arbitrary threads. */
 interface TransportListener {
     fun onOpen()
     fun onText(text: String)
     /** Peer closed or connection ended cleanly. */
     fun onClosed()
-    fun onFailure(reason: String)
+    fun onFailure(reason: UiText)
 }
 
 interface Connection {

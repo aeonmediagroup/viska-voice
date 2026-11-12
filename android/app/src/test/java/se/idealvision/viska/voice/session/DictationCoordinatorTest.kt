@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,14 +169,14 @@ class DictationCoordinatorTest {
         state.value = SessionState.Idle
         assertTrue(co.onPanelShown(fieldA) { starts++ })
         co.startHandled()
-        state.value = SessionState.Error("fel", retryable = false)
+        state.value = SessionState.Error(UiText.Res(R.string.invalid_response), retryable = false)
         assertTrue(co.onPanelShown(fieldA) { starts++ })
         co.startHandled()
         assertEquals(2, starts)
     }
 
     @Test fun retryableErrorIsKeptWhenPanelIsReshown() {
-        state.value = SessionState.Error("nät", retryable = true)
+        state.value = SessionState.Error(UiText.Res(R.string.update_network_error), retryable = true)
         assertFalse(co.onPanelShown(fieldA) {})
     }
 }

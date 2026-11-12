@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.net
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -18,11 +20,11 @@ class DictationClientTest {
     @After fun tearDown() { server.shutdown() }
 
     private class Rec : TransportListener {
-        val events = LinkedBlockingQueue<String>()
+        val events = LinkedBlockingQueue<Any>()
         override fun onOpen() { events.add("open") }
         override fun onText(text: String) { events.add("text:$text") }
         override fun onClosed() { events.add("closed") }
-        override fun onFailure(reason: String) { events.add("fail:$reason") }
+        override fun onFailure(reason: UiText) { events.add(reason) }
     }
 
     @Test fun sendsBearerAndExchangesMessages() {
@@ -46,8 +48,8 @@ class DictationClientTest {
         assertTrue(received.poll(5, TimeUnit.SECONDS)!!.contains("start"))
         assertEquals("bin:3200", received.poll(5, TimeUnit.SECONDS))
         val text = rec.events.poll(5, TimeUnit.SECONDS)!!
-        assertTrue(text, text.startsWith("text:"))
-        val msg = Protocol.decode(text.removePrefix("text:")) as ServerMessage.Result
+        assertTrue(text.toString(), (text as String).startsWith("text:"))
+        val msg = Protocol.decode((text as String).removePrefix("text:")) as ServerMessage.Result
         assertEquals("A", msg.result.text)
         val req = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("Bearer secret", req.getHeader("Authorization"))
@@ -59,12 +61,12 @@ class DictationClientTest {
         val rec = Rec()
         DictationClient().open("ws://${server.hostName}:${server.port}/v1/dictate", "bad", rec)
         val ev = rec.events.poll(5, TimeUnit.SECONDS)!!
-        assertTrue(ev, ev.startsWith("fail:") && ev.contains("401"))
+        assertEquals(UiText.Res(R.string.invalid_token_401_capital), ev)
     }
 
     @Test fun healthParse() {
         val r = HealthChecker.parse("""{"status":"ok","model":"kb-whisper-large","device":"cuda","compute_type":"int8_float16","ready":true,"proofread":true,"version":"0.1.0"}""", 42)
         assertTrue(r.ok && r.ready); assertEquals("cuda", r.device); assertEquals(42L, r.rttMs)
-        assertFalse(HealthChecker.parse("nope", 1).ok)
+        assertEquals(UiText.Res(R.string.invalid_response), HealthChecker.parse("nope", 1).error)
     }
 }

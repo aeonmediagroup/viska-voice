@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,7 +93,7 @@ class DictationSessionSimulationTest {
                             t1.start(); t2.start(); gate.countDown(); t1.join(); t2.join()
                         }
                         4 -> connections.lastOrNull()?.listener?.onOpen()
-                        5 -> connections.lastOrNull()?.listener?.onFailure("offline")
+                        5 -> connections.lastOrNull()?.listener?.onFailure(UiText.Res(R.string.external_error, listOf(UiText.Raw("offline"))))
                         6 -> connections.lastOrNull()?.listener?.onClosed()
                         7 -> session.stop()
                         8 -> session.retry()
@@ -132,7 +134,7 @@ class DictationSessionSimulationTest {
             assertEquals(session.bufferedBytes.toInt(), conn.audioSnapshot().size)
             // This is the response the real server emits when max_audio_seconds=120.
             conn.listener.onText("""{"type":"error","code":"too_long","message":"audio exceeds limit"}""")
-            assertEquals("Värden avvisade inspelningen som för lång. Värdens gräns verkar vara kortare än appens maxlängd – uppdatera värden eller sänk maxlängden i inställningarna.",
+            assertEquals(UiText.Res(R.string.host_audio_too_long),
                 (session.state.value as SessionState.Error).message)
             assertEquals(121L * 32_000, session.bufferedBytes) // older host: retain for manual retry
         } finally {

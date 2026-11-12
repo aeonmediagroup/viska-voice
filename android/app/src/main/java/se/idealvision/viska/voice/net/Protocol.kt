@@ -32,7 +32,7 @@ data class DictationResult(
     val warning: String?,
     val audioMs: Long?,
     val timings: Timings?,
-    val notice: String? = null,
+    val notice: se.idealvision.viska.voice.ui.UiText? = null,
 )
 
 /** Messages the server may send on /v1/dictate. */

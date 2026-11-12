@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.settings
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import org.junit.Assert.*
 import org.junit.Test
 import se.idealvision.viska.voice.net.HealthChecker
@@ -8,22 +10,25 @@ import se.idealvision.viska.voice.net.ServerConfig
 
 class ConnectionReportTest {
     @Test fun proofreadMessages() {
-        assertEquals("Värden kan korrekturläsa", proofreadLine(HealthResult(true, 1, proofread = true)))
+        assertEquals(UiText.Res(R.string.host_can_proofread), proofreadLine(HealthResult(true, 1, proofread = true)))
         val expected = mapOf(
-            "disabled" to "Korrekturen är avstängd på värden",
-            "no_api_key" to "Värden saknar API-nyckel för korrekturen",
-            "keyring_locked" to "Värdens nyckelring är låst, så korrekturen är avstängd",
-            "keyring_timeout" to "Värdens nyckelring är låst, så korrekturen är avstängd",
-            "ollama_unreachable" to "Värdens korrekturtjänst svarar inte",
-            "unreachable" to "Värdens korrekturtjänst svarar inte",
+            "disabled" to R.string.proofread_disabled,
+            "no_api_key" to R.string.proofread_no_key,
+            "keyring_locked" to R.string.proofread_locked,
+            "keyring_timeout" to R.string.proofread_locked,
+            "ollama_unreachable" to R.string.proofread_unavailable,
+            "unreachable" to R.string.proofread_unavailable,
         )
-        expected.forEach { (reason, line) ->
+        expected.forEach { (reason, id) ->
             val result = HealthResult(true, 1, proofread = false, proofreadReason = reason)
+            val line = UiText.Res(id)
             assertEquals(line, proofreadLine(result))
-            assertTrue(formatHealth(ServerConfig("X", "https://x"), result).contains(line))
+            assertTrue((formatHealth(ServerConfig("X", "https://x"), result) as UiText.Res).args
+                .any { it == UiText.Res(R.string.health_proofread_suffix, listOf(line)) })
         }
-        assertEquals("Korrekturen är avstängd på värden", proofreadLine(HealthResult(true, 1, proofread = false)))
+        assertEquals(UiText.Res(R.string.proofread_disabled), proofreadLine(HealthResult(true, 1, proofread = false)))
         assertNull(proofreadLine(HealthResult(true, 1)))
         assertEquals("keyring_locked", HealthChecker.parse("""{"status":"ok","proofread":false,"proofread_reason":"keyring_locked"}""", 1).proofreadReason)
     }
+
 }

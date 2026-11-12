@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -134,10 +136,10 @@ class DictationSessionTest {
         s.start(cfg)
         assertEquals("wss://b.example/v1/dictate", ft.conns.single().url)
         assertEquals("tok-b", ft.conns.single().token)
-        ft.conns.single().listener.onFailure("offline")
+        ft.conns.single().listener.onFailure(UiText.Res(R.string.external_error, listOf(UiText.Raw("offline"))))
         s.onAudio(frame()); s.stop()
         assertEquals(1, ft.conns.size)
-        assertEquals("Kunde inte nå servern: offline", (s.state.value as SessionState.Error).message)
+        assertEquals(UiText.Res(R.string.cannot_reach_server, listOf(UiText.Res(R.string.external_error, listOf(UiText.Raw("offline"))))), (s.state.value as SessionState.Error).message)
         s.retry()
         assertEquals(2, ft.conns.size)
         assertEquals("tok-b", ft.conns.last().token)
@@ -146,14 +148,14 @@ class DictationSessionTest {
     @Test fun autoRecoversOnceToTheSelectedServer() {
         val s = session(recover = true)
         s.start(cfg); s.onAudio(frame())
-        ft.conns[0].listener.onFailure("blip")
+        ft.conns[0].listener.onFailure(UiText.Res(R.string.external_error, listOf(UiText.Raw("blip"))))
         assertEquals(SessionState.Recording, s.state.value)
         s.stop()
         assertEquals(SessionState.Transcribing, s.state.value)
         waitFor { ft.conns.size == 2 }
         assertEquals("wss://b.example/v1/dictate", ft.conns[1].url)
         assertEquals("tok-b", ft.conns[1].token)
-        ft.conns[1].listener.onFailure("still down")
+        ft.conns[1].listener.onFailure(UiText.Res(R.string.external_error, listOf(UiText.Raw("still down"))))
         assertTrue(s.state.value is SessionState.Error) // only one automatic resend
         assertEquals(2, ft.conns.size)
     }
@@ -161,7 +163,7 @@ class DictationSessionTest {
     @Test fun autoRecoverSucceedsOnSecondAttempt() {
         val s = session(recover = true)
         s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
-        ft.conns[0].listener.onFailure("x")
+        ft.conns[0].listener.onFailure(UiText.Res(R.string.external_error, listOf(UiText.Raw("x"))))
         waitFor { ft.conns.size == 2 }
         ft.conns[1].listener.onOpen()
         assertEquals(1, ft.conns[1].binaries.size)
@@ -187,7 +189,7 @@ class DictationSessionTest {
     @Test fun failureWhileRecordingKeepsBufferUntilStop() {
         val s = session()
         s.start(cfg); s.onAudio(frame())
-        ft.conns[0].listener.onFailure("offline")
+        ft.conns[0].listener.onFailure(UiText.Res(R.string.external_error, listOf(UiText.Raw("offline"))))
         assertEquals(SessionState.Recording, s.state.value)
         s.onAudio(frame()); s.stop()
         assertEquals(6400L, s.bufferedBytes)
@@ -223,7 +225,7 @@ class DictationSessionTest {
         assertEquals(1, ft.conns.size)
     }
 
-    private val tooLongMessage = "Värden avvisade inspelningen som för lång. Värdens gräns verkar vara kortare än appens maxlängd – uppdatera värden eller sänk maxlängden i inställningarna."
+    private val tooLongMessage = UiText.Res(R.string.host_audio_too_long)
 
     @Test fun readyLimitAutoStopsAt119PointFiveSeconds() {
         val s = session()
@@ -267,7 +269,7 @@ class DictationSessionTest {
         assertEquals(3_824_000, ft.conns[1].audioBytes)
         assertTrue(ft.conns[1].texts.last().contains("\"end\""))
         ft.conns[1].listener.onText(okResult)
-        assertEquals("Värden tar emot högst 2 min åt gången, så bara början transkriberades.",
+        assertEquals(UiText.Res(R.string.audio_trimmed, listOf(UiText.Res(R.string.duration_minutes, listOf(2)))),
             (s.state.value as SessionState.Done).result.notice)
     }
 
@@ -319,7 +321,7 @@ class DictationSessionTest {
         assertEquals(SessionState.Transcribing, s.state.value)
         c.queued = 0
         waitFor { s.state.value is SessionState.Error }
-        assertEquals("Kunde inte nå servern: Timeout: inget svar från servern",
+        assertEquals(UiText.Res(R.string.cannot_reach_server, listOf(UiText.Res(R.string.result_timeout))),
             (s.state.value as SessionState.Error).message)
     }
 
@@ -329,7 +331,7 @@ class DictationSessionTest {
         s.start(cfg); s.onAudio(frame()); val c = ft.conns.single(); c.listener.onOpen()
         c.queued = 100; s.stop()
         waitFor { s.state.value is SessionState.Error }
-        assertEquals("Kunde inte nå servern: Uppladdningen till servern står still",
+        assertEquals(UiText.Res(R.string.cannot_reach_server, listOf(UiText.Res(R.string.upload_stalled))),
             (s.state.value as SessionState.Error).message)
     }
 
@@ -338,7 +340,7 @@ class DictationSessionTest {
         s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
         ft.conns[0].listener.onText("""{"type":"error","code":"model_not_installed","message":"x"}""")
         val e = s.state.value as SessionState.Error
-        assertEquals("Värden har ingen modell installerad för svenska", e.message)
+        assertEquals(UiText.Res(R.string.host_model_missing, listOf(UiText.Res(R.string.language_swedish_lower))), e.message)
         assertTrue(e.retryable)
         assertEquals(1, ft.conns.size) // no fall-through to the next server
         assertEquals(3200L, s.bufferedBytes)
@@ -358,18 +360,18 @@ class DictationSessionTest {
         val s = session()
         s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.setLang("en"); s.stop()
         ft.conns[0].listener.onText("""{"type":"error","code":"model_not_installed","message":"x"}""")
-        assertEquals("Värden har ingen modell installerad för engelska", (s.state.value as SessionState.Error).message)
+        assertEquals(UiText.Res(R.string.host_model_missing, listOf(UiText.Res(R.string.language_english_lower))), (s.state.value as SessionState.Error).message)
     }
 
     @Test fun missingServerAndTokenFailBeforeRecording() {
         val s = session()
         s.start(cfg.copy(server = null))
-        assertEquals("Ingen server är vald. Öppna Viska Voice och parkoppla med din värd.", (s.state.value as SessionState.Error).message)
+        assertEquals(UiText.Res(R.string.no_server_selected), (s.state.value as SessionState.Error).message)
         s.onAudio(frame()); assertEquals(0L, s.bufferedBytes)
         s.start(cfg.copy(server = selected.copy(url = "")))
-        assertEquals("Ingen server är vald. Öppna Viska Voice och parkoppla med din värd.", (s.state.value as SessionState.Error).message)
+        assertEquals(UiText.Res(R.string.no_server_selected), (s.state.value as SessionState.Error).message)
         s.start(cfg.copy(server = selected.copy(token = "")))
-        assertEquals("Servern saknar token. Öppna Viska Voice och ange den i serverns kort.", (s.state.value as SessionState.Error).message)
+        assertEquals(UiText.Res(R.string.server_missing_token), (s.state.value as SessionState.Error).message)
         assertTrue(ft.conns.isEmpty())
     }
 
@@ -380,7 +382,7 @@ class DictationSessionTest {
         val c = ft.conns.single(); c.queued = 1000; c.listener.onOpen()
         s.stop()
         waitFor { s.state.value is SessionState.Error }
-        assertEquals("Kunde inte nå servern: Uppladdningen till servern står still",
+        assertEquals(UiText.Res(R.string.cannot_reach_server, listOf(UiText.Res(R.string.upload_stalled))),
             (s.state.value as SessionState.Error).message)
         assertFalse(c.texts.any { it.contains("\"type\":\"end\"") })
     }

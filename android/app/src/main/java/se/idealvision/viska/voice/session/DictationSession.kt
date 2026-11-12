@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,14 +38,14 @@ sealed interface SessionState {
     data object Recording : SessionState
     data object Transcribing : SessionState
     data class Done(val result: DictationResult) : SessionState
-    data class Error(val message: String, val retryable: Boolean) : SessionState
+    data class Error(val message: UiText, val retryable: Boolean) : SessionState
 }
 
 sealed interface ConnState {
     data object None : ConnState
     data class Connecting(val server: ServerConfig) : ConnState
     data class Connected(val server: ServerConfig) : ConnState
-    data class Failed(val reason: String) : ConnState
+    data class Failed(val reason: UiText) : ConnState
 }
 
 /**
@@ -96,8 +98,8 @@ class DictationSession(
     private var autoRetried = false
     private var tooLongRetried = false
     private var hostLimitSeconds: Double? = null
-    private var notice: String? = null
-    private var lastError: String? = null
+    private var notice: UiText? = null
+    private var lastError: UiText? = null
     private var detector = SilenceDetector(0)
     private var maxBytes = DictationLimits.maxBytes(DictationLimits.HOST_LIMIT_SECONDS)
     private var timeoutJob: Job? = null
@@ -190,7 +192,7 @@ class DictationSession(
     }
 
     /** Fatal local failure (e.g. microphone error): stop and show [message] without retry. */
-    fun abort(message: String, retryable: Boolean = false) = synchronized(lock) {
+    fun abort(message: UiText, retryable: Boolean = false) = synchronized(lock) {
         if (!isActive()) return@synchronized
         teardownLocked()
         _state.value = SessionState.Error(message, retryable && bytes > 0)
@@ -198,7 +200,7 @@ class DictationSession(
     }
 
     /** The dictation could not even be started (e.g. the foreground service was refused). */
-    fun failToStart(message: String) = synchronized(lock) {
+    fun failToStart(message: UiText) = synchronized(lock) {
         if (_state.value == SessionState.Idle) _state.value = SessionState.Error(message, false)
     }
 
@@ -268,25 +270,25 @@ class DictationSession(
         val myGen = gen
         _conn.value = ConnState.Connecting(server)
         val url = Protocol.dictateUrl(server.url)
-        if (url == null) { failAttemptLocked("Ogiltig adress för ${server.label}"); return }
+        if (url == null) { failAttemptLocked(UiText.Res(R.string.invalid_host_address, listOf(server.label))); return }
         val listener = object : TransportListener {
             override fun onOpen() = synchronized(lock) { if (myGen == gen) onOpenLocked() }
             override fun onText(text: String) = synchronized(lock) { if (myGen == gen) onTextLocked(text) }
             override fun onClosed() = synchronized(lock) {
-                if (myGen == gen && isActive()) failAttemptLocked("Anslutningen stängdes")
+                if (myGen == gen && isActive()) failAttemptLocked(UiText.Res(R.string.connection_closed))
             }
-            override fun onFailure(reason: String) = synchronized(lock) {
+            override fun onFailure(reason: UiText) = synchronized(lock) {
                 if (myGen == gen && isActive()) failAttemptLocked(reason)
             }
         }
         conn = try {
             transport.open(url, server.token, listener)
         } catch (e: Exception) {
-            failAttemptLocked(e.message ?: "Kunde inte ansluta"); return
+            failAttemptLocked(e.message?.let { UiText.Res(R.string.external_error, listOf(UiText.Raw(it))) } ?: UiText.Res(R.string.cannot_connect)); return
         }
         timeoutJob = scope.launch {
             delay(connectTimeoutMs)
-            synchronized(lock) { if (myGen == gen && !open) failAttemptLocked("Timeout vid anslutning till ${server.label}") }
+            synchronized(lock) { if (myGen == gen && !open) failAttemptLocked(UiText.Res(R.string.connection_timeout, listOf(server.label))) }
         }
     }
 
@@ -313,7 +315,7 @@ class DictationSession(
                     if (queued < lastQueued || stalledSince == 0L) stalledSince = now
                     lastQueued = queued
                     if ((now - stalledSince) / 1_000_000 >= uploadStallMs) {
-                        failAttemptLocked("Uppladdningen till servern står still"); return
+                        failAttemptLocked(UiText.Res(R.string.upload_stalled)); return
                     }
                 } else {
                     lastQueued = Long.MAX_VALUE
@@ -333,12 +335,12 @@ class DictationSession(
             }
             lastQueued = Long.MAX_VALUE
             stalledSince = 0L
-            if (!c.sendBinary(chunks[sent])) { failAttemptLocked("Kunde inte skicka ljud"); return }
+            if (!c.sendBinary(chunks[sent])) { failAttemptLocked(UiText.Res(R.string.cannot_send_audio)); return }
             sent++
         }
         if (ended && !endSent) {
             endSent = true
-            if (!c.sendText(Protocol.encodeEnd(cfg.proofread, langOverride))) { failAttemptLocked("Kunde inte skicka slut"); return }
+            if (!c.sendText(Protocol.encodeEnd(cfg.proofread, langOverride))) { failAttemptLocked(UiText.Res(R.string.cannot_send_end)); return }
             timeoutJob?.cancel()
             timeoutJob = scope.launch {
                 var previous = Long.MAX_VALUE
@@ -350,14 +352,14 @@ class DictationSession(
                     if (queued < previous) stalledSince = now
                     previous = queued
                     if ((now - stalledSince) / 1_000_000 >= uploadStallMs) {
-                        synchronized(lock) { if (myGen == gen) failAttemptLocked("Uppladdningen till servern står still") }
+                        synchronized(lock) { if (myGen == gen) failAttemptLocked(UiText.Res(R.string.upload_stalled)) }
                         return@launch
                     }
                     delay(queuePollMs)
                 }
                 // Long dictations need longer on the host: allow +25 % of the audio duration.
                 delay(resultTimeoutMs + bytes / 32 / 4)
-                synchronized(lock) { if (myGen == gen) failAttemptLocked("Timeout: inget svar från servern") }
+                synchronized(lock) { if (myGen == gen) failAttemptLocked(UiText.Res(R.string.result_timeout)) }
             }
         }
     }
@@ -388,16 +390,16 @@ class DictationSession(
                         // Only say so when audio was actually cut; a resend of everything needs no note.
                         if (bytes < before) {
                             val seconds = limit.roundToInt()
-                            val duration = if (seconds % 60 == 0) "${seconds / 60} min"
-                                else "${seconds / 60} min ${seconds % 60} s"
-                            notice = "Värden tar emot högst $duration åt gången, så bara början transkriberades."
+                            val duration = if (seconds % 60 == 0) UiText.Res(R.string.duration_minutes, listOf(seconds / 60))
+                                else UiText.Res(R.string.duration_minutes_seconds, listOf(seconds / 60, seconds % 60))
+                            notice = UiText.Res(R.string.audio_trimmed, listOf(duration))
                         }
                         connectLocked()
                     } else {
                         teardownLocked()
                         ended = true
                         _level.value = 0f
-                        _state.value = SessionState.Error(TOO_LONG_MESSAGE, bytes > 0)
+                        _state.value = SessionState.Error(UiText.Res(R.string.host_audio_too_long), bytes > 0)
                     }
                 }
                 "model_not_installed" -> {
@@ -405,9 +407,9 @@ class DictationSession(
                     // switch the language chip and press "Försök igen". Can also arrive while still recording.
                     val lang = if (endSent) langOverride ?: cfg.lang else cfg.lang
                     teardownLocked(graceful = true)
-                    _state.value = SessionState.Error("Värden har ingen modell installerad för ${langName(lang)}", true)
+                    _state.value = SessionState.Error(UiText.Res(R.string.host_model_missing, listOf(langName(lang))), true)
                 }
-                else -> failAttemptLocked("${m.code}: ${m.message}")
+                else -> failAttemptLocked(UiText.Res(R.string.server_error, listOf(UiText.Raw(m.code), UiText.Raw(m.message))))
                 }
             }
             is ServerMessage.Ready -> {
@@ -430,7 +432,7 @@ class DictationSession(
         _state.value = SessionState.Done(r.copy(notice = notice))
     }
 
-    private fun failAttemptLocked(reason: String) {
+    private fun failAttemptLocked(reason: UiText) {
         lastError = reason
         teardownLocked()
         allFailed = true
@@ -459,27 +461,25 @@ class DictationSession(
 
     private fun finalErrorLocked() {
         _state.value = SessionState.Error(
-            "Kunde inte nå servern: ${lastError ?: "okänt fel"}",
+            UiText.Res(R.string.cannot_reach_server, listOf(lastError ?: UiText.Res(R.string.unknown_error))),
             cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } == true,
         )
     }
 
     companion object {
-        fun invalidConfig(config: SessionConfig): String? = when {
+        fun invalidConfig(config: SessionConfig): UiText? = when {
             config.server == null || config.server.url.isBlank() ->
-                "Ingen server är vald. Öppna Viska Voice och parkoppla med din värd."
+                UiText.Res(R.string.no_server_selected)
             config.server.token.isBlank() ->
-                "Servern saknar token. Öppna Viska Voice och ange den i serverns kort."
+                UiText.Res(R.string.server_missing_token)
             else -> null
         }
     }
 }
 
-private const val TOO_LONG_MESSAGE = "Värden avvisade inspelningen som för lång. Värdens gräns verkar vara kortare än appens maxlängd – uppdatera värden eller sänk maxlängden i inställningarna."
-
 private fun langName(code: String) = when (code) {
-    "sv" -> "svenska"
-    "en" -> "engelska"
-    "auto" -> "automatiskt språkval"
-    else -> code
+    "sv" -> UiText.Res(R.string.language_swedish_lower)
+    "en" -> UiText.Res(R.string.language_english_lower)
+    "auto" -> UiText.Res(R.string.language_auto_lower)
+    else -> UiText.Raw(code)
 }

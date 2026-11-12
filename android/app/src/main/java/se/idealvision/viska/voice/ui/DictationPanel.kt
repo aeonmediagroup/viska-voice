@@ -1,5 +1,8 @@
 package se.idealvision.viska.voice.ui
 
+import se.idealvision.viska.voice.R
+import androidx.compose.ui.res.stringResource
+import se.idealvision.viska.voice.ui.resolve
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -63,13 +66,13 @@ fun formatTimer(ms: Long): String {
     return "%02d:%02d".format(s / 60, s % 60)
 }
 
-fun statusLine(conn: ConnState, healthLabel: String?, healthRtt: Long?, healthChecked: Boolean): String = when (conn) {
+fun statusLine(conn: ConnState, healthLabel: String?, healthRtt: Long?, healthChecked: Boolean, offline: String): String = when (conn) {
     is ConnState.Connected ->
         if (healthLabel == conn.server.label && healthRtt != null) "${conn.server.label} · $healthRtt ms" else conn.server.label
     is ConnState.Connecting ->
         if (healthLabel == conn.server.label && healthRtt != null) "${conn.server.label} · $healthRtt ms" else "${conn.server.label} …"
-    is ConnState.Failed -> "Offline"
-    ConnState.None -> if (healthChecked && healthLabel == null) "Offline" else ""
+    is ConnState.Failed -> offline
+    ConnState.None -> if (healthChecked && healthLabel == null) offline else ""
 }
 
 /** Compact (~260 dp) dictation panel for the IME and the RECOGNIZE_SPEECH activity. */
@@ -102,11 +105,11 @@ fun DictationPanel(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val line = statusLine(conn, health.label, health.rttMs, health.checked)
+                val line = statusLine(conn, health.label, health.rttMs, health.checked, stringResource(R.string.offline))
                 Text(
                     line,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (line == "Offline") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (line == stringResource(R.string.offline)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 if (controller.supportedLangs.size > 1 && lang in controller.supportedLangs) {
@@ -114,12 +117,12 @@ fun DictationPanel(
                         onClick = controller::toggleLang,
                         label = { Text(lang.uppercase(), fontSize = 13.sp) },
                         modifier = Modifier.padding(end = 8.dp).semantics {
-                            contentDescription = "Språk ${lang.uppercase()}, tryck för att byta, valet kommer ihåg till nästa gång"
+                            contentDescription = ctx.getString(R.string.panel_language_description, lang.uppercase())
                         },
                     )
                 }
                 SingleChoiceSegmentedButtonRow {
-                    val modes = listOf(ProofreadMode.OFF to "Rå", ProofreadMode.INTUITIVE to "Intuitiv")
+                    val modes = listOf(ProofreadMode.OFF to stringResource(R.string.raw_mode), ProofreadMode.INTUITIVE to stringResource(R.string.intuitive_mode))
                     modes.forEachIndexed { i, (m, label) ->
                         SegmentedButton(
                             selected = mode == m,
@@ -132,7 +135,7 @@ fun DictationPanel(
             }
             if (host == HostPath.IME_DIRECT && (state == SessionState.Recording || state == SessionState.Transcribing)) {
                 Text(
-                    "Bakgrundsinspelning ej tillgänglig – håll tangentbordet öppet",
+                    stringResource(R.string.background_unavailable),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -144,30 +147,30 @@ fun DictationPanel(
                     SessionState.Transcribing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(48.dp))
                         Spacer(Modifier.height(10.dp))
-                        Text("Tolkar…", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.transcribing), style = MaterialTheme.typography.titleMedium)
                     }
                     is SessionState.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            s.message, color = MaterialTheme.colorScheme.error,
+                            s.message.resolve(ctx), color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium, maxLines = 4,
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (s.retryable) Button(onClick = controller::retry) { Text("Försök igen") }
-                            if (s.message == "Ingen server är vald. Öppna Viska Voice och parkoppla med din värd." ||
-                                s.message == "Servern saknar token. Öppna Viska Voice och ange den i serverns kort."
+                            if (s.retryable) Button(onClick = controller::retry) { Text(stringResource(R.string.try_again)) }
+                            if (s.message == UiText.Res(R.string.no_server_selected) ||
+                                s.message == UiText.Res(R.string.server_missing_token)
                             ) TextButton(onClick = {
                                 ctx.startActivity(Intent(ctx, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }) { Text("Öppna inställningar") }
-                            TextButton(onClick = { copyDiagnostics(ctx, s.message) }) { Text("Kopiera felinfo") }
+                            }) { Text(stringResource(R.string.open_settings)) }
+                            TextButton(onClick = { copyDiagnostics(ctx, s.message.resolve(ctx)) }) { Text(stringResource(R.string.copy_error_info)) }
                         }
                     }
-                    is SessionState.Done -> Text("Klart", style = MaterialTheme.typography.titleMedium)
-                    SessionState.Idle -> Text("Startar…", style = MaterialTheme.typography.titleMedium)
+                    is SessionState.Done -> Text(stringResource(R.string.completed), style = MaterialTheme.typography.titleMedium)
+                    SessionState.Idle -> Text(stringResource(R.string.starting), style = MaterialTheme.typography.titleMedium)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                TextButton(onClick = onCancel) { Text("Avbryt") }
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
             }
         }
     }
@@ -176,12 +179,13 @@ fun DictationPanel(
 /** Copies the error plus the recent host-start diagnostics (no token, no transcripts) to the clipboard. */
 fun copyDiagnostics(ctx: android.content.Context, error: String? = null) {
     val cm = ctx.getSystemService(android.content.ClipboardManager::class.java) ?: return
-    cm.setPrimaryClip(android.content.ClipData.newPlainText("Viska Voice diagnostik", AppDiagnostics.report(ctx, error)))
-    android.widget.Toast.makeText(ctx, "Felinfo kopierad", android.widget.Toast.LENGTH_SHORT).show()
+    cm.setPrimaryClip(android.content.ClipData.newPlainText(ctx.getString(R.string.diagnostics_clip_label), AppDiagnostics.report(ctx, error)))
+    android.widget.Toast.makeText(ctx, ctx.getString(R.string.error_info_copied), android.widget.Toast.LENGTH_SHORT).show()
 }
 
 @Composable
 private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?, partialText: String, onStop: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         LevelMeter(level, Modifier.fillMaxWidth(0.8f).height(10.dp))
         if (partialText.isNotEmpty()) {
@@ -200,7 +204,7 @@ private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?
         )
         if (remainingSeconds != null) {
             Text(
-                DictationLimits.formatRemaining(remainingSeconds),
+                stringResource(R.string.remaining, remainingSeconds / 60, remainingSeconds % 60),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -209,7 +213,7 @@ private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?
         Button(
             onClick = onStop,
             modifier = Modifier.size(if (partialText.isEmpty()) 84.dp else 68.dp)
-                .semantics { contentDescription = "Stoppa" },
+                .semantics { contentDescription = ctx.getString(R.string.stop) },
             shape = CircleShape,
             // The default horizontal padding squeezes the square in the smaller button.
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),

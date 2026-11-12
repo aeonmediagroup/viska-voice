@@ -1,5 +1,7 @@
 package se.idealvision.viska.voice.session
 
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.ui.UiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,9 +40,9 @@ class DictationLimitsTest {
     }
 
     @Test fun texts() {
-        assertEquals("0:25 kvar", DictationLimits.formatRemaining(25))
-        assertEquals("Viska spelar in – 00:42", DictationLimits.recordingTitle(42_500, 600_000))
-        assertEquals("Viska spelar in – 09:35 · 0:25 kvar", DictationLimits.recordingTitle(575_000, 600_000))
+        assertEquals(UiText.Res(R.string.remaining, listOf(0, 25)), DictationLimits.formatRemaining(25))
+        assertEquals(UiText.Res(R.string.recording_title, listOf("00:42")), DictationLimits.recordingTitle(42_500, 600_000))
+        assertEquals(UiText.Res(R.string.recording_title_remaining, listOf("09:35", UiText.Res(R.string.remaining, listOf(0, 25)))), DictationLimits.recordingTitle(575_000, 600_000))
     }
 
     @Test fun callModes() {
