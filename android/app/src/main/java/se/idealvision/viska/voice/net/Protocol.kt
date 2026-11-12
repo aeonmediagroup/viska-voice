@@ -37,7 +37,8 @@ data class DictationResult(
 
 /** Messages the server may send on /v1/dictate. */
 sealed interface ServerMessage {
-    data class Ready(val maxAudioSeconds: Double? = null) : ServerMessage
+    data class Ready(val maxAudioSeconds: Double? = null, val progressive: Boolean = false) : ServerMessage
+    data class Partial(val seq: Long, val text: String) : ServerMessage
     data class Result(val result: DictationResult) : ServerMessage
     data class Error(val code: String, val message: String, val maxAudioSeconds: Double? = null) : ServerMessage
     /** Anything we could not understand (malformed JSON, unknown type). */
@@ -60,7 +61,7 @@ object Protocol {
      */
     fun encodeStart(
         lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE,
-        model: String? = null, prompt: String? = null,
+        model: String? = null, prompt: String? = null, progressive: Boolean = false,
     ): String =
         buildJsonObject {
             put("type", "start")
@@ -69,6 +70,7 @@ object Protocol {
             put("sample_rate", sampleRate)
             if (model != null) put("model", model)
             if (!prompt.isNullOrBlank()) put("prompt", prompt.trim().take(MAX_PROMPT_CHARS))
+            if (progressive) put("progressive", true)
         }.toString()
 
     /** [proofread] and [lang], when given, override the values from the start message. */
@@ -89,7 +91,13 @@ object Protocol {
         } ?: return ServerMessage.Unknown(text)
 
         return when (obj.str("type")) {
-            "ready" -> ServerMessage.Ready(obj.double("max_audio_seconds"))
+            "ready" -> ServerMessage.Ready(obj.double("max_audio_seconds"), (obj["progressive"] as? JsonPrimitive)?.booleanOrNull ?: false)
+            "partial" -> {
+                val seq = (obj["seq"] as? JsonPrimitive)?.longOrNull
+                val partialText = obj.str("text")
+                if (seq == null || partialText == null) ServerMessage.Unknown(text)
+                else ServerMessage.Partial(seq, partialText)
+            }
             "result" -> {
                 val raw = obj.str("raw") ?: obj.str("text") ?: ""
                 val txt = obj.str("text") ?: raw

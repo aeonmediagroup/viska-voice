@@ -10,6 +10,22 @@ class ProtocolTest {
         assertTrue(Protocol.encodeStart("en", ProofreadMode.INTUITIVE).contains(""""proofread":"intuitive""""))
     }
 
+    @Test fun encodeStartProgressive() {
+        assertEquals(
+            """{"type":"start","lang":"sv","proofread":"off","sample_rate":16000,"progressive":true}""",
+            Protocol.encodeStart("sv", ProofreadMode.OFF, progressive = true),
+        )
+        assertEquals(Protocol.encodeStart("sv", ProofreadMode.OFF),
+            Protocol.encodeStart("sv", ProofreadMode.OFF, progressive = false))
+    }
+
+    @Test fun decodeProgressiveMessages() {
+        assertEquals(ServerMessage.Ready(progressive = true), Protocol.decode("""{"type":"ready","progressive":true}"""))
+        assertEquals(ServerMessage.Partial(2, "Hej på dig"),
+            Protocol.decode("""{"type":"partial","seq":2,"text":"Hej på dig"}"""))
+        assertTrue(Protocol.decode("""{"type":"partial","text":"saknar seq"}""") is ServerMessage.Unknown)
+    }
+
     @Test fun encodeStartPrompt() {
         val s = Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "  Skriv kort.  ")
         assertTrue(s.endsWith(""","prompt":"Skriv kort."}"""))

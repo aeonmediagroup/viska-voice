@@ -60,6 +60,53 @@ class DictationSessionTest {
         assertEquals("""{"type":"end","proofread":"intuitive"}""", c.texts.last())
     }
 
+    @Test fun progressivePartialsRespectSequenceAndState() {
+        val s = session()
+        s.start(cfg.copy(progressive = true, showPartials = true))
+        val c = ft.conns.single()
+        c.listener.onOpen()
+        assertTrue(c.texts.first().contains("\"progressive\":true"))
+        c.listener.onText("""{"type":"ready","progressive":true}""")
+        assertTrue(s.progressiveGranted.value)
+        c.listener.onText("""{"type":"partial","seq":2,"text":"Andra"}""")
+        assertEquals("Andra", s.partialText.value)
+        c.listener.onText("""{"type":"partial","seq":1,"text":"Första"}""")
+        c.listener.onText("""{"type":"partial","seq":2,"text":"Dubblett"}""")
+        assertEquals("Andra", s.partialText.value)
+        assertEquals(SessionState.Recording, s.state.value)
+        s.stop()
+        c.listener.onText("""{"type":"partial","seq":3,"text":"Tredje"}""")
+        assertEquals("Tredje", s.partialText.value)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        c.listener.onText(okResult)
+        assertEquals("", s.partialText.value)
+        assertFalse(s.progressiveGranted.value)
+    }
+
+    @Test fun partialsClearOnCancelResetAndReconnect() {
+        val s = session()
+        s.start(cfg.copy(progressive = true))
+        val first = ft.conns.single()
+        first.listener.onOpen()
+        first.listener.onText("""{"type":"partial","seq":4,"text":"Före"}""")
+        s.cancel()
+        assertEquals("", s.partialText.value)
+        s.start(cfg.copy(progressive = true))
+        val second = ft.conns.last()
+        second.listener.onOpen()
+        second.listener.onText("""{"type":"partial","seq":5,"text":"Före fel"}""")
+        second.listener.onText("""{"type":"error","code":"too_long","max_audio_seconds":120}""")
+        assertEquals("", s.partialText.value)
+        assertEquals(3, ft.conns.size)
+        val third = ft.conns.last()
+        third.listener.onOpen()
+        assertTrue(third.texts.first().contains("\"progressive\":true"))
+        third.listener.onText("""{"type":"partial","seq":1,"text":"Efter"}""")
+        assertEquals("Efter", s.partialText.value)
+        s.reset()
+        assertEquals("", s.partialText.value)
+    }
+
     @Test fun resultFinishesAndClearsBuffer() {
         val s = session()
         s.start(cfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()

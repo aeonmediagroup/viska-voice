@@ -64,6 +64,9 @@ import se.idealvision.viska.voice.net.PairingLink
 import se.idealvision.viska.voice.net.ProofreadMode
 import se.idealvision.viska.voice.net.Protocol
 import se.idealvision.viska.voice.net.ServerConfig
+import se.idealvision.viska.voice.net.UpdateChecker
+import se.idealvision.viska.voice.net.UpdateResult
+import se.idealvision.viska.voice.BuildConfig
 import se.idealvision.viska.voice.ui.ViskaTheme
 
 class SettingsActivity : ComponentActivity() {
@@ -130,6 +133,12 @@ private fun SettingsScreen(
     var followLangs by remember { mutableStateOf(LanguageResolver.parseSupported(prefs.followLanguages)) }
     var proof by remember { mutableStateOf(prefs.proofread) }
     var proofPrompt by remember { mutableStateOf(prefs.proofreadPrompt) }
+    var progressive by remember { mutableStateOf(prefs.progressive) }
+    var showPartials by remember { mutableStateOf(prefs.showPartials) }
+    var updateResult by remember { mutableStateOf<UpdateResult?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    val updateScope = rememberCoroutineScope()
+    val updateChecker = remember { UpdateChecker() }
     var showTimings by remember { mutableStateOf(prefs.showTimings) }
     var silence by remember { mutableStateOf(prefs.silenceSeconds) }
     var maxMinutes by remember { mutableStateOf(prefs.maxMinutes) }
@@ -294,6 +303,26 @@ private fun SettingsScreen(
                 },
             )
 
+            Text("Medan du pratar", style = MaterialTheme.typography.titleMedium)
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Transkribera medan jag pratar", Modifier.weight(1f))
+                    Switch(checked = progressive, onCheckedChange = { progressive = it; prefs.progressive = it })
+                }
+                Text(
+                    "Värden börjar transkribera vid pauser medan du fortfarande pratar, så att väntan efteråt blir kort. Kräver att värden har funktionen påslagen.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Visa texten medan jag pratar", Modifier.weight(1f))
+                    Switch(checked = showPartials, enabled = progressive,
+                        onCheckedChange = { showPartials = it; prefs.showPartials = it })
+                }
+                Text("Visar det som hittills har transkriberats i inspelningspanelen.", style = MaterialTheme.typography.bodySmall)
+            }
+
             Text("Stoppa efter tystnad", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DictationLimits.SILENCE_OPTIONS.forEach { sec ->
@@ -349,6 +378,26 @@ private fun SettingsScreen(
             Text(LegalText.PRIVACY)
             OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, AboutActivity::class.java)) }) {
                 Text("Om appen / Licenser")
+            }
+            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = {
+                checkingUpdate = true
+                updateResult = null
+                updateScope.launch {
+                    updateResult = updateChecker.check(BuildConfig.VERSION_NAME)
+                    checkingUpdate = false
+                }
+            }, enabled = !checkingUpdate) { Text(if (checkingUpdate) "Söker…" else "Sök efter uppdatering") }
+            when (val result = updateResult) {
+                UpdateResult.UpToDate -> Text("Du har den senaste versionen.")
+                is UpdateResult.Available -> {
+                    Text("Version ${result.version} finns att hämta.")
+                    TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.url))) }) {
+                        Text("Öppna nedladdningssidan")
+                    }
+                }
+                is UpdateResult.Failed -> Text("Kunde inte söka efter uppdatering: ${result.message}")
+                null -> Unit
             }
 
         }

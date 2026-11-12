@@ -133,6 +133,14 @@ class ViskaPrefs(private val sp: SharedPreferences) {
         get() = sp.getString(K_PROMPT, "") ?: ""
         set(v) = sp.edit().putString(K_PROMPT, v.take(Protocol.MAX_PROMPT_CHARS)).apply()
 
+    var progressive: Boolean
+        get() = sp.getBoolean(K_PROGRESSIVE, false)
+        set(v) = sp.edit().putBoolean(K_PROGRESSIVE, v).apply()
+
+    var showPartials: Boolean
+        get() = sp.getBoolean(K_PARTIALS, false)
+        set(v) = sp.edit().putBoolean(K_PARTIALS, v).apply()
+
     /** Silence auto-stop in seconds, one of [DictationLimits.SILENCE_OPTIONS]; 0 = off. */
     var silenceSeconds: Int
         get() = DictationLimits.snapSilence(
@@ -158,6 +166,7 @@ class ViskaPrefs(private val sp: SharedPreferences) {
     fun sessionConfig() = SessionConfig(
         server = activeServer, lang = defaultLanguage(),
         proofread = proofread, proofreadPrompt = proofreadPrompt.trim().ifEmpty { null },
+        progressive = progressive, showPartials = showPartials,
         silenceSeconds = silenceSeconds.toDouble(),
         maxAudioSeconds = maxMinutes * 60.0,
     )
@@ -173,6 +182,8 @@ class ViskaPrefs(private val sp: SharedPreferences) {
         private const val K_FOLLOW_LANGS = "follow_languages"
         private const val K_PROOF = "proofread"
         private const val K_PROMPT = "proofread_prompt"
+        private const val K_PROGRESSIVE = "progressive"
+        private const val K_PARTIALS = "show_partials"
         private const val K_TIMINGS = "show_timings"
         private const val K_SILENCE = "silence_seconds"
         private const val K_MAX_MIN = "max_minutes"

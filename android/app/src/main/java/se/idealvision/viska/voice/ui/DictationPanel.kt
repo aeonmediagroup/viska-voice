@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
@@ -49,6 +50,13 @@ import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.DictationLimits
 import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.settings.SettingsActivity
+
+fun partialTextTail(text: String, maxChars: Int = 110): String {
+    if (text.length <= maxChars) return text
+    val tail = text.takeLast(maxChars)
+    val boundary = tail.indexOfFirst { it.isWhitespace() }
+    return "…" + if (boundary in 0 until tail.lastIndex) tail.substring(boundary + 1) else tail
+}
 
 fun formatTimer(ms: Long): String {
     val s = ms / 1000
@@ -80,6 +88,7 @@ fun DictationPanel(
     val conn by controller.session.connection.collectAsState()
     val level by controller.session.level.collectAsState()
     val audioMs by controller.session.audioMs.collectAsState()
+    val partialText by controller.session.partialText.collectAsState()
     val maxMs by controller.session.maxMs.collectAsState()
     val health by controller.health.collectAsState()
     val lang by controller.lang.collectAsState()
@@ -130,7 +139,8 @@ fun DictationPanel(
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (val s = state) {
-                    SessionState.Recording -> RecordingContent(level, audioMs, DictationLimits.warnSeconds(audioMs, maxMs), onStop = controller::stop)
+                    SessionState.Recording -> RecordingContent(level, audioMs, DictationLimits.warnSeconds(audioMs, maxMs),
+                        if (controller.prefs.showPartials) partialText else "", onStop = controller::stop)
                     SessionState.Transcribing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(48.dp))
                         Spacer(Modifier.height(10.dp))
@@ -171,10 +181,18 @@ fun copyDiagnostics(ctx: android.content.Context, error: String? = null) {
 }
 
 @Composable
-private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?, onStop: () -> Unit) {
+private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?, partialText: String, onStop: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         LevelMeter(level, Modifier.fillMaxWidth(0.8f).height(10.dp))
-        Spacer(Modifier.height(6.dp))
+        if (partialText.isNotEmpty()) {
+            Text(
+                partialTextTail(partialText),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else Spacer(Modifier.height(6.dp))
         Text(
             formatTimer(audioMs),
             fontSize = 20.sp, fontFamily = FontFamily.Monospace,
@@ -187,10 +205,11 @@ private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(if (partialText.isEmpty()) 8.dp else 2.dp))
         Button(
             onClick = onStop,
-            modifier = Modifier.size(84.dp).semantics { contentDescription = "Stoppa" },
+            modifier = Modifier.size(if (partialText.isEmpty()) 84.dp else 68.dp)
+                .semantics { contentDescription = "Stoppa" },
             shape = CircleShape,
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         ) {

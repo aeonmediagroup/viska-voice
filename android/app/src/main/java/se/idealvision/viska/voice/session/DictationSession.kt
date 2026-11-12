@@ -27,6 +27,8 @@ data class SessionConfig(
     val silenceSeconds: Double = 2.0,
     /** Longest utterance in seconds; capped at 599.5 s (see [DictationLimits]). Reaching it acts like Stop. */
     val maxAudioSeconds: Double = DictationLimits.HOST_LIMIT_SECONDS,
+    val progressive: Boolean = false,
+    val showPartials: Boolean = false,
 )
 
 sealed interface SessionState {
@@ -70,6 +72,11 @@ class DictationSession(
     val connection: StateFlow<ConnState> = _conn
     val level: StateFlow<Float> = _level
     val audioMs: StateFlow<Long> = _audioMs
+    private val _partialText = MutableStateFlow("")
+    val partialText: StateFlow<String> = _partialText
+    private val _progressiveGranted = MutableStateFlow(false)
+    val progressiveGranted: StateFlow<Boolean> = _progressiveGranted
+    private var lastPartialSeq = Long.MIN_VALUE
     private val _maxMs = MutableStateFlow(0L)
     /** Length limit of the current utterance in ms (for the countdown). */
     val maxMs: StateFlow<Long> = _maxMs
@@ -247,6 +254,9 @@ class DictationSession(
         conn?.let { if (graceful) it.close() else it.abort() }
         conn = null
         open = false
+        _partialText.value = ""
+        _progressiveGranted.value = false
+        lastPartialSeq = Long.MIN_VALUE
         lastQueued = Long.MAX_VALUE
         stalledSince = 0L
     }
@@ -287,7 +297,7 @@ class DictationSession(
         timeoutJob?.cancel(); timeoutJob = null
         val c = conn ?: return
         _conn.value = ConnState.Connected(cfg.server!!)
-        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt))
+        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt, progressive = cfg.progressive))
         pumpLocked()
     }
 
@@ -356,7 +366,13 @@ class DictationSession(
         if (!isActive()) return
         when (val m = Protocol.decode(text)) {
             is ServerMessage.Result -> finishLocked(m.result)
-            is ServerMessage.Error -> when (m.code) {
+            is ServerMessage.Partial -> if (m.seq > lastPartialSeq) {
+                lastPartialSeq = m.seq
+                _partialText.value = m.text
+            }
+            is ServerMessage.Error -> {
+                _partialText.value = ""
+                when (m.code) {
                 "empty_audio" -> finishLocked(DictationResult("", "", false, null, 0, null))
                 "too_long" -> {
                     val limit = m.maxAudioSeconds ?: hostLimitSeconds
@@ -392,12 +408,16 @@ class DictationSession(
                     _state.value = SessionState.Error("Värden har ingen modell installerad för ${langName(lang)}", true)
                 }
                 else -> failAttemptLocked("${m.code}: ${m.message}")
+                }
             }
-            is ServerMessage.Ready -> if (_state.value == SessionState.Recording) {
-                m.maxAudioSeconds?.let { if (it > 0.5) setHostLimitLocked(it) }
-                if (bytes >= maxBytes) {
-                    trimLocked(maxBytes)
-                    stopLocked()
+            is ServerMessage.Ready -> {
+                _progressiveGranted.value = m.progressive
+                if (_state.value == SessionState.Recording) {
+                    m.maxAudioSeconds?.let { if (it > 0.5) setHostLimitLocked(it) }
+                    if (bytes >= maxBytes) {
+                        trimLocked(maxBytes)
+                        stopLocked()
+                    }
                 }
             }
             else -> Unit // unknown
