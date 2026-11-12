@@ -211,6 +211,8 @@ private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?
             modifier = Modifier.size(if (partialText.isEmpty()) 84.dp else 68.dp)
                 .semantics { contentDescription = "Stoppa" },
             shape = CircleShape,
+            // The default horizontal padding squeezes the square in the smaller button.
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         ) {
             Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.onPrimary))
