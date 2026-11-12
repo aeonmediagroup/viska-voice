@@ -21,7 +21,7 @@ you are in.
 - No cloud service, no telemetry, no analytics, no accounts.
 - Each server's token is stored locally on the phone, in the app's private storage.
 
-The app has a Swedish privacy note in Settings and an "Om appen / Licenser" screen.
+The app is in English and Swedish and follows the phone's language. It has a privacy note in Settings and an "About / Licenses" screen.
 
 ## Install and pair
 
@@ -31,8 +31,8 @@ The app has a Swedish privacy note in Settings and an "Om appen / Licenser" scre
 3. Open Viska Voice, allow the microphone, and enable it as an input method.
 4. In Viska Desktop, turn on host mode and show the pairing QR code. On Viska Server, run
    `sudo viska-server pair`.
-5. In Viska Voice, tap "Skanna QR-kod" (or copy the pairing link and tap "Klistra in länk").
-   Confirm the pairing and run "Testa anslutning".
+5. In Viska Voice, tap "Scan QR code" (or copy the pairing link and tap "Paste link").
+   Confirm the pairing and run "Test connection".
 
 The server list starts empty; nothing is preconfigured. You can add more servers, for example one
 at home and one at work, each with its own address and token, and tap the circle on a server card
@@ -41,8 +41,8 @@ to choose the one Viska Voice uses.
 ### Verify the download
 
 ```
-sha256sum -c viska-voice-0.7.0.apk.sha256
-apksigner verify --print-certs viska-voice-0.7.0.apk
+sha256sum -c viska-voice-0.8.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.8.0.apk
 ```
 
 Signing certificate SHA-256 fingerprint:

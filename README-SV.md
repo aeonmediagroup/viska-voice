@@ -41,8 +41,8 @@ ett serverkort för att välja den som Viska Voice använder.
 ### Kontrollera nedladdningen
 
 ```
-sha256sum -c viska-voice-0.7.0.apk.sha256
-apksigner verify --print-certs viska-voice-0.7.0.apk
+sha256sum -c viska-voice-0.8.0.apk.sha256
+apksigner verify --print-certs viska-voice-0.8.0.apk
 ```
 
 Signeringscertifikatets SHA-256-fingeravtryck:
