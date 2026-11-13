@@ -184,4 +184,8 @@
     <string name="third_party_zxing">ZXing core: Apache-2.0</string>
     <string name="third_party_okhttp">OkHttp: Apache-2.0</string>
     <string name="third_party_kotlin">Kotlin, kotlinx.coroutines, kotlinx.serialization: Apache-2.0</string>
+    <string name="quick_tile_label">Dictate</string>
+    <string name="quick_tile_copied">Copied. Paste it where you want.</string>
+    <string name="setup_quick_tile">You can also add a Viska tile to Quick Settings. It dictates and copies the text, so you can paste it into any app.</string>
+    <string name="add_quick_tile">Add to Quick Settings</string>
 </resources>

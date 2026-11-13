@@ -184,4 +184,8 @@
     <string name="third_party_zxing">ZXing core: Apache-2.0</string>
     <string name="third_party_okhttp">OkHttp: Apache-2.0</string>
     <string name="third_party_kotlin">Kotlin, kotlinx.coroutines, kotlinx.serialization: Apache-2.0</string>
+    <string name="quick_tile_label">Diktera</string>
+    <string name="quick_tile_copied">Kopierat. Klistra in där du vill.</string>
+    <string name="setup_quick_tile">Du kan också lägga till en Viska-ruta i snabbinställningarna. Den dikterar och kopierar texten, så att du kan klistra in den i vilken app som helst.</string>
+    <string name="add_quick_tile">Lägg till i snabbinställningar</string>
 </resources>

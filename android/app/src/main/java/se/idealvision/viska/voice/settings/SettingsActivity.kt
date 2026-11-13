@@ -122,6 +122,18 @@ class SettingsActivity : ComponentActivity() {
     }
 }
 
+/** Ask the system to add the Viska tile to Quick Settings (Android 13 and later). */
+@androidx.annotation.RequiresApi(33)
+private fun requestQuickTile(ctx: android.content.Context) {
+    val manager = ctx.getSystemService(android.app.StatusBarManager::class.java) ?: return
+    manager.requestAddTileService(
+        android.content.ComponentName(ctx, se.idealvision.viska.voice.tile.QuickDictateTileService::class.java),
+        ctx.getString(R.string.quick_tile_label),
+        android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_stat_viska),
+        ctx.mainExecutor,
+    ) { }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(
@@ -192,6 +204,12 @@ private fun SettingsScreen(
                     Text(
                         stringResource(R.string.setup_futo)
                     )
+                    Text(stringResource(R.string.setup_quick_tile))
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        OutlinedButton(onClick = { requestQuickTile(ctx) }) {
+                            Text(stringResource(R.string.add_quick_tile))
+                        }
+                    }
                 }
             }
 
