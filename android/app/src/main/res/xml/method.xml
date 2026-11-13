@@ -2,15 +2,19 @@
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="se.idealvision.viska.voice.settings.SettingsActivity"
     android:supportsSwitchingToNextInputMethod="true">
-    <subtype
-        android:label="@string/subtype_sv"
-        android:imeSubtypeLocale="sv_SE"
-        android:imeSubtypeMode="voice"
-        android:isAuxiliary="true"
-        android:overridesImplicitlyEnabledSubtype="true" />
+    <!-- Not auxiliary: the keyboard switch key (globe) in Gboard, Samsung Keyboard and
+         others reaches Viska Voice, so FUTO is not required. After the text is
+         inserted the service switches back to the previous keyboard. It comes first:
+         Android implicitly enables only the first subtype of each mode. -->
     <subtype
         android:label="@string/subtype_any"
         android:imeSubtypeLocale="zz"
+        android:imeSubtypeMode="voice"
+        android:isAuxiliary="false"
+        android:overridesImplicitlyEnabledSubtype="true" />
+    <subtype
+        android:label="@string/subtype_sv"
+        android:imeSubtypeLocale="sv_SE"
         android:imeSubtypeMode="voice"
         android:isAuxiliary="true"
         android:overridesImplicitlyEnabledSubtype="true" />

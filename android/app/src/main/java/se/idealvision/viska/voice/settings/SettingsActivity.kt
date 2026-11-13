@@ -204,6 +204,7 @@ private fun SettingsScreen(
                     Text(
                         stringResource(R.string.setup_futo)
                     )
+                    Text(stringResource(R.string.setup_other_keyboard))
                     Text(stringResource(R.string.setup_quick_tile))
                     if (Build.VERSION.SDK_INT >= 33) {
                         OutlinedButton(onClick = { requestQuickTile(ctx) }) {

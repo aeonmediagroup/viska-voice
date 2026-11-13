@@ -188,4 +188,5 @@
     <string name="quick_tile_copied">Copied. Paste it where you want.</string>
     <string name="setup_quick_tile">You can also add a Viska tile to Quick Settings. It dictates and copies the text, so you can paste it into any app.</string>
     <string name="add_quick_tile">Add to Quick Settings</string>
+    <string name="setup_other_keyboard">Using another keyboard, such as Gboard? Switch to Viska Voice with the keyboard switch key (the globe or the keyboard icon at the bottom of the screen). Viska Voice returns to your keyboard when the text is in place.</string>
 </resources>
