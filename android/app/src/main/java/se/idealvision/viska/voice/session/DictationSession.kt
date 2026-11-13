@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import se.idealvision.viska.voice.audio.AudioEncoder
+import se.idealvision.viska.voice.audio.AudioEncoders
 import se.idealvision.viska.voice.audio.SilenceDetector
 import se.idealvision.viska.voice.net.Connection
 import se.idealvision.viska.voice.net.DictationResult
@@ -31,6 +33,7 @@ data class SessionConfig(
     val maxAudioSeconds: Double = DictationLimits.HOST_LIMIT_SECONDS,
     val progressive: Boolean = false,
     val showPartials: Boolean = false,
+    val features: Set<String> = emptySet(),
 )
 
 sealed interface SessionState {
@@ -64,6 +67,7 @@ class DictationSession(
     private val autoRetryDelayMs: Long = 800,
     private val queuePollMs: Long = 200,
     private val uploadStallMs: Long = 60_000,
+    private val encoderFactory: (Set<String>) -> AudioEncoder = AudioEncoders::create,
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -87,7 +91,10 @@ class DictationSession(
     /** Language chosen by the user after recording began; sent with `end` only when set. */
     private var langOverride: String? = null
     private val chunks = ArrayList<ByteArray>()
-    private var bytes = 0L
+    private var bytes = 0L // Original PCM bytes, never compressed payload length.
+    private var encoder: AudioEncoder? = null
+    val lastCodec: String get() = synchronized(lock) { codec }
+    private var codec = "pcm16"
     private var sent = 0
     private var conn: Connection? = null
     private var gen = 0
@@ -111,6 +118,7 @@ class DictationSession(
     val bufferedBytes: Long get() = synchronized(lock) { bytes }
 
     fun start(config: SessionConfig) = synchronized(lock) {
+        releaseEncoderLocked()
         teardownLocked()
         cfg = config
         langOverride = null
@@ -126,6 +134,14 @@ class DictationSession(
             _conn.value = ConnState.Failed(invalid)
             _state.value = SessionState.Error(invalid, false)
         } else {
+            try {
+                encoder = encoderFactory(config.features)
+                codec = encoder!!.codec
+            } catch (e: Exception) {
+                releaseEncoderLocked()
+                _state.value = SessionState.Error(UiText.Res(R.string.cannot_start_microphone), false)
+                return@synchronized
+            }
             _state.value = SessionState.Recording
             connectLocked()
         }
@@ -138,7 +154,12 @@ class DictationSession(
         val room = (maxBytes - bytes).toInt().coerceAtLeast(0) and 1.inv()
         val frame = if (input.size > room) input.copyOf(room) else input
         if (frame.isNotEmpty()) {
-            chunks.add(frame)
+            try {
+                val output = encoder!!.encode(frame)
+                if (output.isNotEmpty()) chunks.add(output)
+            } catch (e: Exception) {
+                abort(UiText.Res(R.string.cannot_send_audio)); return
+            }
             bytes += frame.size
             _audioMs.value = bytes / 32
         }
@@ -159,6 +180,11 @@ class DictationSession(
 
     private fun stopLocked() {
         if (_state.value != SessionState.Recording) return
+        try {
+            encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) }
+        } catch (e: Exception) {
+            abort(UiText.Res(R.string.cannot_send_audio)); return
+        } finally { releaseEncoderLocked() }
         ended = true
         _level.value = 0f
         _state.value = SessionState.Transcribing
@@ -172,6 +198,7 @@ class DictationSession(
     /** Discard everything; tells the server to drop the audio. */
     fun cancel() = synchronized(lock) {
         if (open) conn?.sendText(Protocol.encodeCancel())
+        releaseEncoderLocked()
         teardownLocked(graceful = true)
         chunks.clear(); bytes = 0; sent = 0
         _state.value = SessionState.Idle
@@ -194,6 +221,10 @@ class DictationSession(
     /** Fatal local failure (e.g. microphone error): stop and show [message] without retry. */
     fun abort(message: UiText, retryable: Boolean = false) = synchronized(lock) {
         if (!isActive()) return@synchronized
+        if (_state.value == SessionState.Recording) {
+            try { encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) } } catch (_: Exception) {}
+        }
+        releaseEncoderLocked()
         teardownLocked()
         _state.value = SessionState.Error(message, retryable && bytes > 0)
         if (retryable && bytes > 0) { ended = true; allFailed = true }
@@ -206,24 +237,25 @@ class DictationSession(
 
     /** Back to Idle after the result has been consumed. */
     fun reset() = synchronized(lock) {
+        releaseEncoderLocked()
         teardownLocked()
         chunks.clear(); bytes = 0; sent = 0
         _state.value = SessionState.Idle
         _conn.value = ConnState.None
     }
 
-    /** Snapshot of the whole utterance (PCM16 LE), e.g. for tests or the RecognitionService. */
+    /** Snapshot of buffered wire audio (PCM16 LE or Ogg Opus). */
     fun bufferedAudio(): ByteArray = synchronized(lock) {
-        val out = ByteArray(bytes.toInt()); var p = 0
+        val out = ByteArray(chunks.sumOf { it.size }); var p = 0
         for (c in chunks) { System.arraycopy(c, 0, out, p, c.size); p += c.size }
         out
     }
 
-    // Keep a prefix consisting only of complete PCM16 samples. Already-enqueued frames cannot be
-    // recalled; the reconnect path sends the trimmed prefix from scratch if the host rejects them.
+    // Ogg packets cannot be truncated independently. Late host limits preserve the
+    // complete stream; a too_long response becomes a retryable error for Opus.
     private fun trimLocked(limit: Long) {
         val target = limit.coerceAtLeast(0) and 1L.inv()
-        if (bytes <= target) return
+        if (bytes <= target || codec != "pcm16") return
         var remaining = target
         val kept = ArrayList<ByteArray>()
         for (chunk in chunks) {
@@ -236,6 +268,12 @@ class DictationSession(
         bytes = target - remaining
         sent = minOf(sent, chunks.size)
         _audioMs.value = bytes / 32
+    }
+
+    private fun releaseEncoderLocked() {
+        val current = encoder ?: return
+        encoder = null
+        current.release()
     }
 
     private fun setHostLimitLocked(limit: Double) {
@@ -299,7 +337,7 @@ class DictationSession(
         timeoutJob?.cancel(); timeoutJob = null
         val c = conn ?: return
         _conn.value = ConnState.Connected(cfg.server!!)
-        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt, progressive = cfg.progressive))
+        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt, progressive = cfg.progressive, codec = codec))
         pumpLocked()
     }
 
@@ -382,6 +420,12 @@ class DictationSession(
                         tooLongRetried = true
                         setHostLimitLocked(limit)
                         val before = bytes
+                        if (codec == "opus" && bytes > DictationLimits.maxBytes(limit - 0.5)) {
+                            releaseEncoderLocked()
+                            teardownLocked()
+                            _state.value = SessionState.Error(UiText.Res(R.string.host_audio_too_long), true)
+                            return
+                        }
                         trimLocked(DictationLimits.maxBytes(limit - 0.5))
                         teardownLocked()
                         ended = true
@@ -396,6 +440,7 @@ class DictationSession(
                         }
                         connectLocked()
                     } else {
+                        releaseEncoderLocked()
                         teardownLocked()
                         ended = true
                         _level.value = 0f
@@ -406,6 +451,10 @@ class DictationSession(
                     // Keep the audio: the user can
                     // switch the language chip and press "Försök igen". Can also arrive while still recording.
                     val lang = if (endSent) langOverride ?: cfg.lang else cfg.lang
+                    if (_state.value == SessionState.Recording) {
+                        try { encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) } } catch (_: Exception) {}
+                    }
+                    releaseEncoderLocked()
                     teardownLocked(graceful = true)
                     _state.value = SessionState.Error(UiText.Res(R.string.host_model_missing, listOf(langName(lang))), true)
                 }
@@ -417,8 +466,13 @@ class DictationSession(
                 if (_state.value == SessionState.Recording) {
                     m.maxAudioSeconds?.let { if (it > 0.5) setHostLimitLocked(it) }
                     if (bytes >= maxBytes) {
-                        trimLocked(maxBytes)
-                        stopLocked()
+                        if (codec == "opus") {
+                            // The already encoded stream must remain complete.
+                            stopLocked()
+                        } else {
+                            trimLocked(maxBytes)
+                            stopLocked()
+                        }
                     }
                 }
             }
@@ -427,6 +481,7 @@ class DictationSession(
     }
 
     private fun finishLocked(r: DictationResult) {
+        releaseEncoderLocked()
         teardownLocked(graceful = true)
         chunks.clear(); bytes = 0; sent = 0
         _state.value = SessionState.Done(r.copy(notice = notice))
@@ -460,6 +515,10 @@ class DictationSession(
     }
 
     private fun finalErrorLocked() {
+        if (_state.value == SessionState.Recording) {
+            try { encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) } } catch (_: Exception) {}
+        }
+        releaseEncoderLocked()
         _state.value = SessionState.Error(
             UiText.Res(R.string.cannot_reach_server, listOf(lastError ?: UiText.Res(R.string.unknown_error))),
             cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } == true,

@@ -21,7 +21,7 @@ import se.idealvision.viska.voice.net.ProofreadMode
 import se.idealvision.viska.voice.net.Transport
 import se.idealvision.viska.voice.settings.ViskaPrefs
 
-data class HealthStatus(val label: String?, val rttMs: Long?, val online: Boolean, val checked: Boolean)
+data class HealthStatus(val label: String?, val rttMs: Long?, val online: Boolean, val checked: Boolean, val features: Set<String> = emptySet())
 
 /** Shared recording/session glue for the IME, speech activity and recognition service. */
 class DictationController(
@@ -40,6 +40,8 @@ class DictationController(
     private var pendingOwner: Any? = null
     private var watcher: Job? = null
     private var healthJob: Job? = null
+    private var knownServerUrl: String? = null
+    private var knownFeatures: Set<String> = emptySet()
 
     private val _health = MutableStateFlow(HealthStatus(null, null, false, false))
     val health: StateFlow<HealthStatus> = _health
@@ -67,7 +69,8 @@ class DictationController(
         val previousOwner = recordingOwner ?: lastOwner
         end()
         session.reset()
-        val cfg = configure(prefs.sessionConfig())
+        val configured = configure(prefs.sessionConfig())
+        val cfg = configured.copy(features = if (configured.server?.url == knownServerUrl) knownFeatures else emptySet())
         val invalid = DictationSession.invalidConfig(cfg)
         if (invalid != null) { session.failToStart(invalid); return }
         // Only our own previous reader may be waited for; another controller must fail immediately.
@@ -83,6 +86,17 @@ class DictationController(
         }
         _lang.value = cfg.lang
         session.start(cfg)
+        healthJob?.cancel()
+        healthJob = scope.launch {
+            val s = cfg.server
+            val r = s?.let { HealthChecker().check(it.url) }
+            if (s?.url == prefs.activeServer?.url) {
+                knownServerUrl = s?.url
+                knownFeatures = if (r?.ok == true) r.features else emptySet()
+                _health.value = if (r?.ok == true) HealthStatus(s.label, r.rttMs, true, true, r.features)
+                    else HealthStatus(null, null, false, true)
+            }
+        }
         pendingOwner = owner
         pendingStart = scope.launch {
             var started = false
@@ -116,13 +130,6 @@ class DictationController(
                 watcher = scope.launch {
                     session.state.collect { if (it != SessionState.Recording) recorder?.stop() }
                 }
-                healthJob = scope.launch {
-                    _health.value = HealthStatus(null, null, false, false)
-                    val s = cfg.server
-                    val r = s?.let { HealthChecker().check(it.url) }
-                    _health.value = if (r?.ok == true) HealthStatus(s.label, r.rttMs, true, true)
-                        else HealthStatus(null, null, false, true)
-                }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 if (started) recorder?.stop() else RecordingGate.release(owner)
@@ -151,7 +158,7 @@ class DictationController(
         pendingStart?.cancel(); pendingStart = null
         pendingOwner?.let { RecordingGate.release(it) }; pendingOwner = null
         watcher?.cancel(); watcher = null
-        healthJob?.cancel(); healthJob = null
+        // Let the bounded health probe finish even after a short recording.
         recorder?.stop(); recorder = null
         recordingOwner = null
         if (lastRecorder?.isFinished == true) { lastRecorder = null; lastOwner = null }

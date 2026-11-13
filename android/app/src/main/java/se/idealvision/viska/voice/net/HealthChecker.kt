@@ -24,6 +24,7 @@ data class HealthResult(
     val proofread: Boolean? = null,
     val proofreadReason: String? = null,
     val error: UiText? = null,
+    val features: Set<String> = emptySet(),
 )
 
 /** What a host reports on GET /v1/models: model per language and the models currently loaded. */
@@ -92,6 +93,7 @@ class HealthChecker(
                 ok = o["status"]?.jsonPrimitive?.contentOrNull == "ok",
                 rttMs = rtt,
                 ready = o["ready"]?.jsonPrimitive?.booleanOrNull ?: false,
+                features = (o["features"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull }.toSet(),
                 model = o["model"]?.jsonPrimitive?.contentOrNull,
                 device = o["device"]?.jsonPrimitive?.contentOrNull,
                 proofread = o["proofread"]?.jsonPrimitive?.booleanOrNull,

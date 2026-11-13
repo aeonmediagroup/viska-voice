@@ -61,7 +61,7 @@ object Protocol {
      */
     fun encodeStart(
         lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE,
-        model: String? = null, prompt: String? = null, progressive: Boolean = false,
+        model: String? = null, prompt: String? = null, progressive: Boolean = false, codec: String? = null,
     ): String =
         buildJsonObject {
             put("type", "start")
@@ -71,6 +71,7 @@ object Protocol {
             if (model != null) put("model", model)
             if (!prompt.isNullOrBlank()) put("prompt", prompt.trim().take(MAX_PROMPT_CHARS))
             if (progressive) put("progressive", true)
+            if (codec == "opus") put("codec", codec)
         }.toString()
 
     /** [proofread] and [lang], when given, override the values from the start message. */
