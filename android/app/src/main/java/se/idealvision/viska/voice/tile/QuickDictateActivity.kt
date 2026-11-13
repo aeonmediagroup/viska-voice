@@ -16,6 +16,7 @@ import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.ui.DictationPanel
 import se.idealvision.viska.voice.ui.ViskaTheme
+import se.idealvision.viska.voice.ui.useDictationDialogWidth
 
 /** Dictation started from the Quick Settings tile; the result goes to the clipboard. */
 class QuickDictateActivity : ComponentActivity() {
@@ -33,6 +34,7 @@ class QuickDictateActivity : ComponentActivity() {
         setContent {
             ViskaTheme { DictationPanel(controller, onCancel = { controller.cancel(); finish() }) }
         }
+        useDictationDialogWidth()
         lifecycleScope.launch {
             controller.session.state.collect { s ->
                 if (s is SessionState.Done) {

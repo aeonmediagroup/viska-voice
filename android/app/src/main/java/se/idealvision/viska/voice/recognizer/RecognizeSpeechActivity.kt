@@ -15,6 +15,7 @@ import se.idealvision.viska.voice.session.DictationController
 import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.ui.DictationPanel
 import se.idealvision.viska.voice.ui.ViskaTheme
+import se.idealvision.viska.voice.ui.useDictationDialogWidth
 
 /** Phase 2: handles android.speech.action.RECOGNIZE_SPEECH and returns EXTRA_RESULTS. */
 class RecognizeSpeechActivity : ComponentActivity() {
@@ -32,6 +33,7 @@ class RecognizeSpeechActivity : ComponentActivity() {
         setContent {
             ViskaTheme { DictationPanel(controller, onCancel = { controller.cancel(); finishCancelled() }) }
         }
+        useDictationDialogWidth()
         lifecycleScope.launch {
             controller.session.state.collect { s ->
                 if (s is SessionState.Done) {

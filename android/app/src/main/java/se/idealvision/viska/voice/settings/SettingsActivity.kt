@@ -492,8 +492,10 @@ private fun ServerCard(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     onValueChange = {
                         address = it
+                        // Never keep a half-typed earlier interpretation ("https://http"
+                        // while typing "http://…"): an invalid address is stored as none.
                         val url = if (it.isBlank()) "" else Protocol.displayUrl(it)
-                        if (url != null) onChange(server.copy(url = url))
+                        onChange(server.copy(url = url ?: ""))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
