@@ -28,6 +28,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -95,6 +96,8 @@ fun DictationPanel(
     val maxMs by controller.session.maxMs.collectAsState()
     val health by controller.health.collectAsState()
     val lang by controller.lang.collectAsState()
+    val canTranscribeOnDevice by controller.session.canTranscribeOnDevice.collectAsState()
+    val onPhone = controller.session.engineMode == "device"
     var mode by remember { mutableStateOf(controller.prefs.proofread) }
 
     // Edge-to-edge (target SDK 35) draws the IME behind a three-button navigation bar, so the
@@ -105,11 +108,13 @@ fun DictationPanel(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val line = statusLine(conn, health.label, health.rttMs, health.checked, stringResource(R.string.offline))
+                // On the phone there is no server to report; say where the speech is turned into text.
+                val line = if (onPhone) stringResource(R.string.on_this_phone)
+                    else statusLine(conn, health.label, health.rttMs, health.checked, stringResource(R.string.offline))
                 Text(
                     line,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (line == stringResource(R.string.offline)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (!onPhone && line == stringResource(R.string.offline)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 if (controller.supportedLangs.size > 1 && lang in controller.supportedLangs) {
@@ -147,7 +152,10 @@ fun DictationPanel(
                     SessionState.Transcribing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(48.dp))
                         Spacer(Modifier.height(10.dp))
-                        Text(stringResource(R.string.transcribing), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(if (onPhone) R.string.transcribing_on_device else R.string.transcribing),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
                     is SessionState.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
@@ -156,7 +164,16 @@ fun DictationPanel(
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (s.retryable) Button(onClick = controller::retry) { Text(stringResource(R.string.try_again)) }
+                            // The recording is still in memory: offer the phone's own model first.
+                            if (canTranscribeOnDevice) Button(onClick = controller::transcribeOnDevice) {
+                                Text(stringResource(R.string.transcribe_on_device))
+                            }
+                            if (s.retryable) {
+                                if (canTranscribeOnDevice) OutlinedButton(onClick = controller::retry) { Text(stringResource(R.string.try_again)) }
+                                else Button(onClick = controller::retry) { Text(stringResource(R.string.try_again)) }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (s.message == UiText.Res(R.string.no_server_selected) ||
                                 s.message == UiText.Res(R.string.server_missing_token)
                             ) TextButton(onClick = {

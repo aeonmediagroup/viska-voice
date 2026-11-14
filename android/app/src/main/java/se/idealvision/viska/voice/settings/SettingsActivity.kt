@@ -71,6 +71,9 @@ import androidx.compose.ui.res.stringResource
 import se.idealvision.viska.voice.ui.resolve
 import se.idealvision.viska.voice.BuildConfig
 import se.idealvision.viska.voice.ui.ViskaTheme
+import se.idealvision.viska.voice.ui.CloudKeyEditor
+import se.idealvision.viska.voice.ui.EngineModeChooser
+import se.idealvision.viska.voice.ui.SpeechModels
 
 class SettingsActivity : ComponentActivity() {
     private lateinit var micState: androidx.compose.runtime.MutableState<Boolean>
@@ -81,6 +84,10 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = ViskaPrefs(this)
         val autoRequest = intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)
+        // New installs get the start guide once; phones that already use a server do not.
+        if (savedInstanceState == null && !autoRequest && !prefs.onboardingDone && prefs.servers.isEmpty()) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+        }
         setContent {
             ViskaTheme {
                 micState = remember { mutableStateOf(hasMic()) }
@@ -148,7 +155,9 @@ private fun SettingsScreen(
     var followLangs by remember { mutableStateOf(LanguageResolver.parseSupported(prefs.followLanguages)) }
     var proof by remember { mutableStateOf(prefs.proofread) }
     var proofPrompt by remember { mutableStateOf(prefs.proofreadPrompt) }
-    var progressive by remember { mutableStateOf(prefs.progressive) }
+    var progressive by remember { mutableStateOf(prefs.progressive && prefs.localProgressive) }
+    var engineMode by remember { mutableStateOf(prefs.engineMode) }
+    var fallbackAuto by remember { mutableStateOf(prefs.deviceFallbackAuto) }
     var showPartials by remember { mutableStateOf(prefs.showPartials) }
     var updateResult by remember { mutableStateOf<UpdateResult?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -211,10 +220,32 @@ private fun SettingsScreen(
                             Text(stringResource(R.string.add_quick_tile))
                         }
                     }
+                    TextButton(onClick = { ctx.startActivity(Intent(ctx, OnboardingActivity::class.java)) }) {
+                        Text(stringResource(R.string.open_setup_wizard))
+                    }
                 }
             }
 
-            // ---- Servers: one selected server, each with its own token ----
+            // ---- Where speech becomes text: a server, or the phone itself ----
+            Text(stringResource(R.string.transcription_heading), style = MaterialTheme.typography.titleMedium)
+            EngineModeChooser(engineMode) { engineMode = it; prefs.engineMode = it }
+            Text(stringResource(R.string.speech_model_heading), style = MaterialTheme.typography.titleMedium)
+            SpeechModels(prefs, deviceMode = engineMode == "device")
+            if (engineMode == "server") {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.fallback_auto), Modifier.weight(1f))
+                        Switch(checked = fallbackAuto, onCheckedChange = { fallbackAuto = it; prefs.deviceFallbackAuto = it })
+                    }
+                    Text(stringResource(R.string.fallback_auto_desc), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(stringResource(R.string.cloud_key_heading), style = MaterialTheme.typography.titleMedium)
+            CloudKeyEditor(prefs)
+            HorizontalDivider()
+
+            // ---- Servers: one selected server, each with its own token (kept, but hidden on the phone) ----
+            if (engineMode == "server") {
             Text(stringResource(R.string.server_heading), style = MaterialTheme.typography.titleMedium)
             if (servers.isEmpty()) {
                 Card(Modifier.fillMaxWidth()) {
@@ -257,6 +288,7 @@ private fun SettingsScreen(
                     OutlinedButton(onClick = scanQr) { Text(stringResource(R.string.scan_qr)) }
                     OutlinedButton(onClick = pasteLink) { Text(stringResource(R.string.paste_link)) }
                 }
+            }
             }
 
             HorizontalDivider()
@@ -324,7 +356,9 @@ private fun SettingsScreen(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.progressive), Modifier.weight(1f))
-                    Switch(checked = progressive, onCheckedChange = { progressive = it; prefs.progressive = it })
+                    Switch(checked = progressive, onCheckedChange = {
+                        progressive = it; prefs.progressive = it; prefs.localProgressive = it
+                    })
                 }
                 Text(
                     stringResource(R.string.progressive_desc),

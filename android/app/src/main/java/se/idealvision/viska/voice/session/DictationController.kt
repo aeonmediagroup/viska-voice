@@ -34,7 +34,7 @@ class DictationController(
 ) {
     private val app = context.applicationContext
     val prefs = ViskaPrefs(app)
-    val modelStore = ModelStore(app)
+    val modelStore = se.idealvision.viska.voice.local.ModelDownloads.store(app)
     val session = DictationSession(transport, scope,
         localSpeech = se.idealvision.viska.voice.local.LocalSpeech { pcm, lang, prompt ->
             LocalServices.get(app, prefs.localModelFor(lang)).transcribe(pcm, lang, prompt)

@@ -42,6 +42,7 @@ class ModelStore(private val directory: File, val catalog: ModelCatalog, private
         val m = catalog.get(id); cancel(id)
         synchronized(locks.computeIfAbsent(id) { Any() }) {
             File(directory, m.filename).delete(); File(directory, m.filename + ".part").delete()
+            File(directory, m.filename + ".verified").delete()
             flows.computeIfAbsent(id) { MutableStateFlow(DownloadState.Idle) }.value = DownloadState.Idle
         }
     }
@@ -103,13 +104,31 @@ class ModelStore(private val directory: File, val catalog: ModelCatalog, private
             }
         }
     }
+    /**
+     * A full SHA-256 of a 175 MB model takes seconds on a phone, and availability is checked
+     * at every dictation start. A verified file therefore gets a stamp (size, mtime, hash) next
+     * to it; while the file is unchanged, the stamp stands in for rehashing. Any change to the
+     * file (size or mtime) or a different catalog hash forces a full check again.
+     */
     private fun valid(file: File, m: LocalModel): Boolean {
         if (!file.isFile || file.length() != m.sizeBytes) return false
+        val stamp = File(file.path + ".verified")
+        val expected = "${file.length()}:${file.lastModified()}:${m.sha256}"
+        if (stamp.isFile && runCatching { stamp.readText() }.getOrNull() == expected) return true
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buf = ByteArray(65536)
             while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
         }
-        return md.digest().joinToString("") { "%02x".format(it) } == m.sha256
+        val ok = md.digest().joinToString("") { "%02x".format(it) } == m.sha256
+        // Only installed files are stamped, never a .part that is still being written.
+        if (ok && !file.name.endsWith(".part")) runCatching { stamp.writeText(expected) }
+        return ok
+    }
+
+    /** Off the main thread: publishes Installed for models already on disk (first check may hash). */
+    suspend fun refresh(id: String) = withContext(Dispatchers.IO) {
+        val flow = flows.computeIfAbsent(catalog.get(id).id) { MutableStateFlow(DownloadState.Idle) }
+        if (flow.value !is DownloadState.Progress) flow.value = if (pathFor(id) != null) DownloadState.Installed else DownloadState.Idle
     }
 }

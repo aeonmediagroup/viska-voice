@@ -138,6 +138,11 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = sp.getBoolean(K_PROGRESSIVE, true)
         set(v) = sp.edit().putBoolean(K_PROGRESSIVE, v).apply()
 
+    /** The start guide has been completed or skipped on this phone. */
+    var onboardingDone: Boolean
+        get() = sp.getBoolean("onboarding_done", false)
+        set(value) { sp.edit().putBoolean("onboarding_done", value).apply() }
+
     var engineMode: String
         get() = sp.getString("engine_mode", null)?.takeIf { it == "server" || it == "device" }
             ?: if (activeServer != null) "server" else "device"
