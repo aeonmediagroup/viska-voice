@@ -9,6 +9,37 @@ import org.junit.Test
 import se.idealvision.viska.voice.net.ServerConfig
 
 class ViskaPrefsServersTest {
+    @Test fun deviceAndProgressiveDefaultsWithFakeSecretStore() {
+        val (_, store) = stored()
+        var key: String? = null
+        val fake = object : SecretStore {
+            override fun get() = key
+            override fun set(value: String) { key = value }
+            override fun clear() { key = null }
+        }
+        val prefs = ViskaPrefs(store, fake)
+        assertEquals("device", prefs.engineMode)
+        assertTrue(prefs.progressive)
+        assertTrue(prefs.localProgressive)
+        assertFalse(prefs.deviceFallbackAuto)
+        assertTrue(prefs.cloudProofread)
+        assertFalse(prefs.hasOllamaKey)
+        assertEquals("kb-whisper-small-ggml-q5", prefs.localModelFor("sv"))
+        assertEquals("whisper-small-ggml-q5", prefs.localModelFor("en"))
+        assertEquals("whisper-small-ggml-q5", prefs.localModelFor("fr"))
+        assertEquals("deepseek-v4.1-flash:1017", prefs.cloudProofreadModel)
+        prefs.setOllamaKey("test-only")
+        assertTrue(prefs.hasOllamaKey)
+        assertEquals("test-only", prefs.sessionConfig().ollamaKey)
+        prefs.clearOllamaKey()
+        assertFalse(prefs.hasOllamaKey)
+        prefs.addServer(ServerConfig("host", "https://host", "token"))
+        assertEquals("server", prefs.engineMode)
+        assertTrue(prefs.sessionConfig().progressive)
+        prefs.engineMode = "device"
+        assertEquals("device", prefs.engineMode)
+    }
+
     @Test fun publicBuildHasNoDefaultServers() {
         assertTrue(ViskaPrefs.DEFAULT_SERVERS.isEmpty())
         assertTrue(ViskaPrefs.decodeServers(null).isEmpty())

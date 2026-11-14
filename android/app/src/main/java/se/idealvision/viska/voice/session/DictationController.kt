@@ -20,6 +20,9 @@ import se.idealvision.viska.voice.net.HealthChecker
 import se.idealvision.viska.voice.net.ProofreadMode
 import se.idealvision.viska.voice.net.Transport
 import se.idealvision.viska.voice.settings.ViskaPrefs
+import se.idealvision.viska.voice.local.ModelStore
+import se.idealvision.viska.voice.local.LocalServices
+import se.idealvision.viska.voice.proofread.OllamaCloud
 
 data class HealthStatus(val label: String?, val rttMs: Long?, val online: Boolean, val checked: Boolean, val features: Set<String> = emptySet())
 
@@ -31,7 +34,15 @@ class DictationController(
 ) {
     private val app = context.applicationContext
     val prefs = ViskaPrefs(app)
-    val session = DictationSession(transport, scope)
+    val modelStore = ModelStore(app)
+    val session = DictationSession(transport, scope,
+        localSpeech = se.idealvision.viska.voice.local.LocalSpeech { pcm, lang, prompt ->
+            LocalServices.get(app, prefs.localModelFor(lang)).transcribe(pcm, lang, prompt)
+        },
+        localAvailable = { cfg ->
+            modelStore.pathFor(cfg.localModelId) != null && modelStore.pathFor("silero-vad-v6.2.0") != null
+        },
+        cloudProofreader = OllamaCloud(app))
     private var recorder: Recorder? = null
     private var recordingOwner: Any? = null
     private var lastRecorder: Recorder? = null
@@ -70,9 +81,17 @@ class DictationController(
         end()
         session.reset()
         val configured = configure(prefs.sessionConfig())
-        val cfg = configured.copy(features = if (configured.server?.url == knownServerUrl) knownFeatures else emptySet())
+        val cfg = configured.copy(
+            localModelId = prefs.localModelFor(configured.lang),
+            features = if (configured.engineMode == "server" && configured.server?.url == knownServerUrl)
+                knownFeatures else emptySet(),
+        )
         val invalid = DictationSession.invalidConfig(cfg)
         if (invalid != null) { session.failToStart(invalid); return }
+        if (cfg.engineMode == "device" &&
+            (modelStore.pathFor(cfg.localModelId) == null || modelStore.pathFor("silero-vad-v6.2.0") == null)) {
+            session.failToStart(UiText.Res(R.string.local_model_missing)); return
+        }
         // Only our own previous reader may be waited for; another controller must fail immediately.
         if (previousOwner != null && !RecordingGate.isOwnedBy(previousOwner) && previous?.isFinished == false) {
             session.failToStart(UiText.Res(R.string.microphone_busy)); return
@@ -88,7 +107,7 @@ class DictationController(
         session.start(cfg)
         healthJob?.cancel()
         healthJob = scope.launch {
-            val s = cfg.server
+            val s = if (cfg.engineMode == "server") cfg.server else null
             val r = s?.let { HealthChecker().check(it.url) }
             if (s?.url == prefs.activeServer?.url) {
                 knownServerUrl = s?.url
@@ -146,6 +165,7 @@ class DictationController(
 
     fun stop() = session.stop()
     fun retry() { session.retry() }
+    fun transcribeOnDevice() { session.transcribeOnDevice() }
     fun setProofread(mode: ProofreadMode) { prefs.proofread = mode; session.setProofread(mode) }
 
     fun cancel() {

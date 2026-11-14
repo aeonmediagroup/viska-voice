@@ -1,0 +1,114 @@
+package se.idealvision.viska.voice.session
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.local.LocalProgressiveSegmenter
+import se.idealvision.viska.voice.local.LocalSpeech
+import se.idealvision.viska.voice.net.ProofreadMode
+import se.idealvision.viska.voice.net.ServerConfig
+import se.idealvision.viska.voice.proofread.CloudProofreader
+import se.idealvision.viska.voice.ui.UiText
+
+class LocalSessionTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @After fun close() = scope.cancel()
+    private fun awaitDone(s: DictationSession): SessionState.Done {
+        repeat(200) {
+            (s.state.value as? SessionState.Done)?.let { return it }
+            Thread.sleep(10)
+        }
+        fail("Did not finish: ${s.state.value}")
+        error("unreachable")
+    }
+    private fun sound(seconds: Int) = ShortArray(16000 * seconds) { 8000 }
+
+    @Test fun pauseCutAfterFifteenSecondsAndTail() {
+        val s = LocalProgressiveSegmenter()
+        assertTrue(s.feed(sound(15)).isEmpty())
+        val cut = s.feed(ShortArray(16000))
+        assertEquals(1, cut.size)
+        assertTrue(cut.single().pcm.size >= 15 * 16000)
+        s.feed(sound(2))
+        assertEquals(2 * 16000 + 6400, s.tail().size)
+    }
+    @Test fun forcedCutAtThirtySeconds() {
+        val s = LocalProgressiveSegmenter()
+        assertTrue(s.feed(sound(29)).isEmpty())
+        assertEquals(30 * 16000, s.feed(sound(1)).single().pcm.size)
+        assertTrue(s.tail().isEmpty())
+    }
+    @Test fun deviceDictationWithCloudProofreadingAndNoNetwork() {
+        val transport = FakeTransport()
+        var seen = ""
+        val s = DictationSession(transport, scope, localSpeech = LocalSpeech { pcm, _, _ ->
+            assertEquals(1600, pcm.size); "hej"
+        }, cloudProofreader = CloudProofreader { raw, _, _, _, _ -> seen = raw; "Hej." })
+        s.start(SessionConfig(null, proofread = ProofreadMode.INTUITIVE, silenceSeconds = 0.0,
+            engineMode = "device", ollamaKey = "fake"))
+        s.onAudio(ByteArray(3200)); s.stop()
+        val result = awaitDone(s).result
+        assertEquals("hej", seen)
+        assertEquals("Hej.", result.text)
+        assertTrue(result.proofreadApplied)
+        assertTrue(transport.conns.isEmpty())
+    }
+    @Test fun cloudFailurePreservesRawText() {
+        val s = DictationSession(FakeTransport(), scope, localSpeech = LocalSpeech { _, _, _ -> "hej" },
+            cloudProofreader = CloudProofreader { _, _, _, _, _ -> error("offline") })
+        s.start(SessionConfig(null, silenceSeconds = 0.0, engineMode = "device", ollamaKey = "fake"))
+        s.onAudio(ByteArray(3200)); s.stop()
+        val result = awaitDone(s).result
+        assertEquals("hej", result.text)
+        assertFalse(result.proofreadApplied)
+        assertEquals(R.string.cloud_proofread_failed, (result.notice as UiText.Res).id)
+    }
+    @Test fun serverFallbackRetainsPcmEvenWhenOpusIsUsed() {
+        val transport = FakeTransport()
+        var samples = 0
+        val s = DictationSession(transport, scope, autoRecover = false,
+            encoderFactory = { object : se.idealvision.viska.voice.audio.AudioEncoder {
+                override val codec = "opus"
+                override fun encode(pcm: ByteArray) = byteArrayOf(1)
+                override fun finish() = byteArrayOf(2)
+                override fun release() = Unit
+            } }, localSpeech = LocalSpeech { pcm, _, _ -> samples = pcm.size; "hej" },
+            localAvailable = { true })
+        s.start(SessionConfig(ServerConfig("host", "wss://host.example", "token"),
+            silenceSeconds = 0.0, proofread = ProofreadMode.OFF))
+        s.onAudio(ByteArray(3200)); s.stop()
+        transport.conns.single().listener.onFailure(UiText.Res(R.string.connection_closed))
+        assertTrue(s.canTranscribeOnDevice.value)
+        s.transcribeOnDevice()
+        val result = awaitDone(s).result
+        assertEquals(1600, samples)
+        assertEquals(R.string.device_fallback_used, (result.notice as UiText.Res).id)
+    }
+    @Test fun automaticFallbackStartsOnlyWhenEnabled() {
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, autoRecover = false,
+            localSpeech = LocalSpeech { _, _, _ -> "hej" }, localAvailable = { true })
+        s.start(SessionConfig(ServerConfig("host", "wss://host.example", "token"),
+            silenceSeconds = 0.0, proofread = ProofreadMode.OFF, deviceFallbackAuto = true))
+        s.onAudio(ByteArray(3200)); s.stop()
+        transport.conns.single().listener.onFailure(UiText.Res(R.string.connection_closed))
+        assertEquals("hej", awaitDone(s).result.text)
+        assertFalse(s.canTranscribeOnDevice.value)
+    }
+
+    @Test fun invalidTokenDoesNotOfferDeviceFallback() {
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, autoRecover = false,
+            localSpeech = LocalSpeech { _, _, _ -> "hej" }, localAvailable = { true })
+        s.start(SessionConfig(ServerConfig("host", "wss://host.example", "token"), silenceSeconds = 0.0))
+        s.onAudio(ByteArray(3200)); s.stop()
+        transport.conns.single().listener.onFailure(UiText.Res(R.string.invalid_token_401_capital))
+        assertFalse(s.canTranscribeOnDevice.value)
+        assertTrue(s.state.value is SessionState.Error)
+    }
+}

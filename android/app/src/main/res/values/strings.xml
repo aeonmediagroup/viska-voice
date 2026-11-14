@@ -190,4 +190,10 @@
     <string name="setup_quick_tile">You can also add a Viska tile to Quick Settings. It dictates and copies the text, so you can paste it into any app.</string>
     <string name="add_quick_tile">Add to Quick Settings</string>
     <string name="setup_other_keyboard">Using another keyboard, such as Gboard? Switch to Viska Voice with the keyboard switch key (the globe or the keyboard icon at the bottom of the screen). Viska Voice returns to your keyboard when the text is in place.</string>
+    <string name="local_model_missing">Download the speech model first: Settings → On this phone.</string>
+    <string name="transcribe_on_device">Transcribe on this phone</string>
+    <string name="transcribing_on_device">Transcribing on this phone…</string>
+    <string name="device_fallback_used">The server did not answer; transcribed on this phone.</string>
+    <string name="cloud_proofread_failed">Proofreading failed; the text is not proofread.</string>
+    <string name="cloud_proofread_key_rejected">Ollama Cloud rejected the API key.</string>
 </resources>

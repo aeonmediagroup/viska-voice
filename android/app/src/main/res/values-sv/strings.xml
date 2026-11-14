@@ -190,4 +190,10 @@
     <string name="setup_quick_tile">Du kan också lägga till en Viska-ruta i snabbinställningarna. Den dikterar och kopierar texten, så att du kan klistra in den i vilken app som helst.</string>
     <string name="add_quick_tile">Lägg till i snabbinställningar</string>
     <string name="setup_other_keyboard">Använder du ett annat tangentbord, till exempel Gboard? Växla till Viska Voice med knappen för att byta tangentbord (jordglob eller tangentbordsikonen längst ned på skärmen). Viska Voice går tillbaka till ditt tangentbord när texten är på plats.</string>
+    <string name="local_model_missing">Ladda ner talmodellen först: Inställningar → På telefonen.</string>
+    <string name="transcribe_on_device">Transkribera på telefonen</string>
+    <string name="transcribing_on_device">Transkriberar på telefonen …</string>
+    <string name="device_fallback_used">Servern svarade inte; transkriberat på telefonen.</string>
+    <string name="cloud_proofread_failed">Korrekturen misslyckades; texten är inte korrekturläst.</string>
+    <string name="cloud_proofread_key_rejected">Ollama Cloud godkände inte API-nyckeln.</string>
 </resources>

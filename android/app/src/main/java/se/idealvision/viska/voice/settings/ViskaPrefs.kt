@@ -24,9 +24,10 @@ import se.idealvision.viska.voice.session.SessionConfig
  * Private SharedPreferences. NOTE: the bearer token is stored in plain text in the app's private
  * storage (personal-use app; other apps cannot read it without root).
  */
-class ViskaPrefs(private val sp: SharedPreferences) {
+class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretStore? = null) {
     constructor(context: Context) : this(context.applicationContext
-        .getSharedPreferences("viska_voice", Context.MODE_PRIVATE))
+        .getSharedPreferences("viska_voice", Context.MODE_PRIVATE),
+        KeystoreSecretStore(context.applicationContext.getSharedPreferences("viska_voice", Context.MODE_PRIVATE)))
 
     init { migrateServers() }
 
@@ -134,8 +135,34 @@ class ViskaPrefs(private val sp: SharedPreferences) {
         set(v) = sp.edit().putString(K_PROMPT, v.take(Protocol.MAX_PROMPT_CHARS)).apply()
 
     var progressive: Boolean
-        get() = sp.getBoolean(K_PROGRESSIVE, false)
+        get() = sp.getBoolean(K_PROGRESSIVE, true)
         set(v) = sp.edit().putBoolean(K_PROGRESSIVE, v).apply()
+
+    var engineMode: String
+        get() = sp.getString("engine_mode", null)?.takeIf { it == "server" || it == "device" }
+            ?: if (activeServer != null) "server" else "device"
+        set(value) { require(value == "server" || value == "device"); sp.edit().putString("engine_mode", value).apply() }
+
+    fun localModelFor(lang: String): String = sp.getString("local_model_${if (lang == "sv") "sv" else "other"}", null)
+        ?: if (lang == "sv") "kb-whisper-small-ggml-q5" else "whisper-small-ggml-q5"
+    fun setLocalModelFor(lang: String, id: String) {
+        sp.edit().putString("local_model_${if (lang == "sv") "sv" else "other"}", id).apply()
+    }
+    var localProgressive: Boolean
+        get() = sp.getBoolean("local_progressive", true)
+        set(value) = sp.edit().putBoolean("local_progressive", value).apply()
+    var deviceFallbackAuto: Boolean
+        get() = sp.getBoolean("device_fallback_auto", false)
+        set(value) = sp.edit().putBoolean("device_fallback_auto", value).apply()
+    var cloudProofread: Boolean
+        get() = sp.getBoolean("cloud_proofread", true)
+        set(value) = sp.edit().putBoolean("cloud_proofread", value).apply()
+    var cloudProofreadModel: String
+        get() = sp.getString("cloud_proofread_model", "deepseek-v4.1-flash:1017") ?: "deepseek-v4.1-flash:1017"
+        set(value) = sp.edit().putString("cloud_proofread_model", value).apply()
+    val hasOllamaKey: Boolean get() = !secrets?.get().isNullOrBlank()
+    fun setOllamaKey(value: String) { requireNotNull(secrets).set(value) }
+    fun clearOllamaKey() { secrets?.clear() }
 
     var showPartials: Boolean
         get() = sp.getBoolean(K_PARTIALS, false)
@@ -165,6 +192,10 @@ class ViskaPrefs(private val sp: SharedPreferences) {
 
     fun sessionConfig() = SessionConfig(
         server = activeServer, lang = defaultLanguage(),
+        engineMode = engineMode, localModelId = localModelFor(defaultLanguage()),
+        localProgressive = localProgressive, deviceFallbackAuto = deviceFallbackAuto,
+        cloudProofread = cloudProofread, cloudProofreadModel = cloudProofreadModel,
+        ollamaKey = if (cloudProofread) secrets?.get() else null,
         proofread = proofread, proofreadPrompt = proofreadPrompt.trim().ifEmpty { null },
         progressive = progressive, showPartials = showPartials,
         silenceSeconds = silenceSeconds.toDouble(),

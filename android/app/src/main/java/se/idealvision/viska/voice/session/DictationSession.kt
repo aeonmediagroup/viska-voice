@@ -4,6 +4,13 @@ import se.idealvision.viska.voice.R
 import se.idealvision.viska.voice.ui.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import se.idealvision.viska.voice.local.LocalSpeech
+import se.idealvision.viska.voice.local.LocalProgressiveSegmenter
+import se.idealvision.viska.voice.proofread.CloudProofreader
+import se.idealvision.viska.voice.proofread.CloudKeyRejected
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +41,17 @@ data class SessionConfig(
     val progressive: Boolean = false,
     val showPartials: Boolean = false,
     val features: Set<String> = emptySet(),
-)
+    val engineMode: String = "server",
+    val localModelId: String = "kb-whisper-small-ggml-q5",
+    val localProgressive: Boolean = true,
+    val deviceFallbackAuto: Boolean = false,
+    val cloudProofread: Boolean = true,
+    val cloudProofreadModel: String = "deepseek-v4.1-flash:1017",
+    val ollamaKey: String? = null,
+) {
+    // Never expose secrets via diagnostic/log output, including accidental data-class printing.
+    override fun toString(): String = "SessionConfig(engineMode=$engineMode, lang=$lang, proofread=$proofread)"
+}
 
 sealed interface SessionState {
     data object Idle : SessionState
@@ -68,6 +85,9 @@ class DictationSession(
     private val queuePollMs: Long = 200,
     private val uploadStallMs: Long = 60_000,
     private val encoderFactory: (Set<String>) -> AudioEncoder = AudioEncoders::create,
+    private val localSpeech: LocalSpeech? = null,
+    private val localAvailable: (SessionConfig) -> Boolean = { false },
+    private val cloudProofreader: CloudProofreader? = null,
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -80,6 +100,9 @@ class DictationSession(
     val audioMs: StateFlow<Long> = _audioMs
     private val _partialText = MutableStateFlow("")
     val partialText: StateFlow<String> = _partialText
+    private val _canTranscribeOnDevice = MutableStateFlow(false)
+    val canTranscribeOnDevice: StateFlow<Boolean> = _canTranscribeOnDevice
+    val engineMode: String get() = synchronized(lock) { cfg.engineMode }
     private val _progressiveGranted = MutableStateFlow(false)
     val progressiveGranted: StateFlow<Boolean> = _progressiveGranted
     private var lastPartialSeq = Long.MIN_VALUE
@@ -91,6 +114,12 @@ class DictationSession(
     /** Language chosen by the user after recording began; sent with `end` only when set. */
     private var langOverride: String? = null
     private val chunks = ArrayList<ByteArray>()
+    // Separate original PCM for fallback: wire chunks can contain Ogg Opus.
+    private val pcmChunks = ArrayList<ByteArray>()
+    private var localSegmenter: LocalProgressiveSegmenter? = null
+    private var localQueue: Channel<LocalProgressiveSegmenter.Cut>? = null
+    private var localJob: Job? = null
+    private var authenticationFailed = false
     private var bytes = 0L // Original PCM bytes, never compressed payload length.
     private var encoder: AudioEncoder? = null
     val lastCodec: String get() = synchronized(lock) { codec }
@@ -122,9 +151,11 @@ class DictationSession(
         teardownLocked()
         cfg = config
         langOverride = null
-        chunks.clear(); bytes = 0; sent = 0
+        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
         ended = false; endSent = false; allFailed = false; autoRetried = false; tooLongRetried = false
-        hostLimitSeconds = null; notice = null; lastError = null
+        hostLimitSeconds = null; notice = null; lastError = null; authenticationFailed = false
+        _canTranscribeOnDevice.value = false
+        localJob?.cancel(); localJob = null; localQueue?.close(); localQueue = null; localSegmenter = null
         detector = SilenceDetector((config.silenceSeconds * 1000).toLong())
         maxBytes = DictationLimits.maxBytes(config.maxAudioSeconds)
         _maxMs.value = maxBytes / (DictationLimits.BYTES_PER_SECOND / 1000)
@@ -134,6 +165,16 @@ class DictationSession(
             _conn.value = ConnState.Failed(invalid)
             _state.value = SessionState.Error(invalid, false)
         } else {
+            if (config.engineMode == "device") {
+                codec = "pcm16"
+                localSegmenter = if (config.localProgressive) LocalProgressiveSegmenter() else null
+                localQueue = Channel(Channel.UNLIMITED)
+                launchLocalWorker(config, localQueue!!)
+                _conn.value = ConnState.None
+                _progressiveGranted.value = config.localProgressive
+                _state.value = SessionState.Recording
+                return@synchronized
+            }
             try {
                 encoder = encoderFactory(config.features)
                 codec = encoder!!.codec
@@ -154,11 +195,17 @@ class DictationSession(
         val room = (maxBytes - bytes).toInt().coerceAtLeast(0) and 1.inv()
         val frame = if (input.size > room) input.copyOf(room) else input
         if (frame.isNotEmpty()) {
-            try {
-                val output = encoder!!.encode(frame)
-                if (output.isNotEmpty()) chunks.add(output)
-            } catch (e: Exception) {
-                abort(UiText.Res(R.string.cannot_send_audio)); return
+            if (cfg.engineMode == "device") {
+                if (localSegmenter == null) pcmChunks.add(frame.copyOf())
+                else localSegmenter!!.feed(toShorts(frame)).forEach { localQueue?.trySend(it) }
+            } else {
+                pcmChunks.add(frame.copyOf())
+                try {
+                    val output = encoder!!.encode(frame)
+                    if (output.isNotEmpty()) chunks.add(output)
+                } catch (e: Exception) {
+                    abort(UiText.Res(R.string.cannot_send_audio)); return
+                }
             }
             bytes += frame.size
             _audioMs.value = bytes / 32
@@ -180,6 +227,16 @@ class DictationSession(
 
     private fun stopLocked() {
         if (_state.value != SessionState.Recording) return
+        if (cfg.engineMode == "device") {
+            ended = true
+            _level.value = 0f
+            _state.value = SessionState.Transcribing
+            val tail = localSegmenter?.tail() ?: toShorts(concatPcmLocked())
+            if (tail.isNotEmpty()) localQueue?.trySend(LocalProgressiveSegmenter.Cut(tail))
+            localQueue?.close()
+            pcmChunks.clear()
+            return
+        }
         try {
             encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) }
         } catch (e: Exception) {
@@ -200,13 +257,16 @@ class DictationSession(
         if (open) conn?.sendText(Protocol.encodeCancel())
         releaseEncoderLocked()
         teardownLocked(graceful = true)
-        chunks.clear(); bytes = 0; sent = 0
+        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
+        localJob?.cancel(); localJob = null; localQueue?.close(); localQueue = null
+        _canTranscribeOnDevice.value = false
         _state.value = SessionState.Idle
         _conn.value = ConnState.None
     }
 
     /** After an Error: resend the buffered utterance (start + audio + end) to the selected server. */
     fun retry(): Unit = synchronized(lock) {
+        if (cfg.engineMode == "device") return@synchronized
         val s = _state.value
         if (s !is SessionState.Error || !s.retryable) return
         teardownLocked()
@@ -226,7 +286,8 @@ class DictationSession(
         }
         releaseEncoderLocked()
         teardownLocked()
-        _state.value = SessionState.Error(message, retryable && bytes > 0)
+        localJob?.cancel(); localQueue?.close()
+        _state.value = SessionState.Error(message, retryable && bytes > 0 && cfg.engineMode == "server")
         if (retryable && bytes > 0) { ended = true; allFailed = true }
     }
 
@@ -239,7 +300,9 @@ class DictationSession(
     fun reset() = synchronized(lock) {
         releaseEncoderLocked()
         teardownLocked()
-        chunks.clear(); bytes = 0; sent = 0
+        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
+        localJob?.cancel(); localJob = null; localQueue?.close(); localQueue = null
+        _canTranscribeOnDevice.value = false
         _state.value = SessionState.Idle
         _conn.value = ConnState.None
     }
@@ -265,6 +328,7 @@ class DictationSession(
             remaining -= count
         }
         chunks.clear(); chunks.addAll(kept)
+        trimPcmLocked(target)
         bytes = target - remaining
         sent = minOf(sent, chunks.size)
         _audioMs.value = bytes / 32
@@ -424,6 +488,7 @@ class DictationSession(
                             releaseEncoderLocked()
                             teardownLocked()
                             _state.value = SessionState.Error(UiText.Res(R.string.host_audio_too_long), true)
+                            offerFallbackLocked()
                             return
                         }
                         trimLocked(DictationLimits.maxBytes(limit - 0.5))
@@ -445,6 +510,7 @@ class DictationSession(
                         ended = true
                         _level.value = 0f
                         _state.value = SessionState.Error(UiText.Res(R.string.host_audio_too_long), bytes > 0)
+                        offerFallbackLocked()
                     }
                 }
                 "model_not_installed" -> {
@@ -457,8 +523,12 @@ class DictationSession(
                     releaseEncoderLocked()
                     teardownLocked(graceful = true)
                     _state.value = SessionState.Error(UiText.Res(R.string.host_model_missing, listOf(langName(lang))), true)
+                    offerFallbackLocked()
                 }
-                else -> failAttemptLocked(UiText.Res(R.string.server_error, listOf(UiText.Raw(m.code), UiText.Raw(m.message))))
+                else -> {
+                    if (m.code in setOf("unauthorized", "invalid_token", "authentication_failed", "auth_failed")) authenticationFailed = true
+                    failAttemptLocked(UiText.Res(R.string.server_error, listOf(UiText.Raw(m.code), UiText.Raw(m.message))))
+                }
                 }
             }
             is ServerMessage.Ready -> {
@@ -483,22 +553,27 @@ class DictationSession(
     private fun finishLocked(r: DictationResult) {
         releaseEncoderLocked()
         teardownLocked(graceful = true)
-        chunks.clear(); bytes = 0; sent = 0
+        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
+        _canTranscribeOnDevice.value = false
         _state.value = SessionState.Done(r.copy(notice = notice))
     }
 
     private fun failAttemptLocked(reason: UiText) {
         lastError = reason
+        if (reason is UiText.Res && reason.id == R.string.invalid_token_401_capital) authenticationFailed = true
         teardownLocked()
         allFailed = true
         _conn.value = ConnState.Failed(reason)
         // Keep recording locally; surface the error only on stop.
-        if (ended) giveUpLocked()
+        if (authenticationFailed) {
+            // An invalid server token is a configuration error, never offer local fallback.
+            finalErrorLocked()
+        } else if (ended) giveUpLocked()
     }
 
     /** The selected server failed after stop: resend the whole utterance ONCE (4G blip), then surface the error. */
     private fun giveUpLocked() {
-        if (autoRecover && !autoRetried && cfg.server != null) {
+        if (autoRecover && !autoRetried && !authenticationFailed && cfg.server != null) {
             autoRetried = true
             val myGen = gen
             timeoutJob?.cancel()
@@ -520,13 +595,116 @@ class DictationSession(
         }
         releaseEncoderLocked()
         _state.value = SessionState.Error(
-            UiText.Res(R.string.cannot_reach_server, listOf(lastError ?: UiText.Res(R.string.unknown_error))),
-            cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } == true,
+            if (authenticationFailed) lastError ?: UiText.Res(R.string.invalid_token_401_capital)
+                else UiText.Res(R.string.cannot_reach_server, listOf(lastError ?: UiText.Res(R.string.unknown_error))),
+            !authenticationFailed && cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } == true,
         )
+        offerFallbackLocked()
+    }
+
+    private fun offerFallbackLocked() {
+        _canTranscribeOnDevice.value = !authenticationFailed && bytes > 0 && localSpeech != null && localAvailable(cfg)
+        if (_canTranscribeOnDevice.value && cfg.deviceFallbackAuto) transcribeOnDevice()
+    }
+
+    /** Called only after the server has finally failed; never on a bad token. */
+    fun transcribeOnDevice(): Unit = synchronized(lock) {
+        if (!_canTranscribeOnDevice.value || _state.value !is SessionState.Error) return
+        _canTranscribeOnDevice.value = false
+        val audio = toShorts(concatPcmLocked())
+        val fallbackConfig = cfg
+        _state.value = SessionState.Transcribing
+        val generation = gen
+        localJob = scope.launch {
+            try {
+                val text = withContext(Dispatchers.Default) {
+                    localSpeech!!.transcribe(audio, langOverride ?: fallbackConfig.lang, null)
+                }
+                val result = proofreadLocal(text, fallbackConfig)
+                synchronized(lock) {
+                    if (gen == generation && _state.value == SessionState.Transcribing)
+                        completeLocalLocked(result.copy(notice = result.notice ?: UiText.Res(R.string.device_fallback_used)))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { synchronized(lock) {
+                if (gen == generation) _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), false)
+            } }
+        }
+    }
+
+    private fun launchLocalWorker(config: SessionConfig, queue: Channel<LocalProgressiveSegmenter.Cut>) {
+        val generation = gen
+        localJob = scope.launch {
+            try {
+                val pieces = ArrayList<String>()
+                for (cut in queue) {
+                    val previous = pieces.joinToString(" ")
+                    val text = withContext(Dispatchers.Default) {
+                        localSpeech!!.transcribe(cut.pcm, langOverride ?: config.lang,
+                            if (cut.resetPrompt) null else previous.takeLast(200).ifEmpty { null })
+                    }.trim()
+                    if (text.isNotEmpty()) pieces.add(text)
+                    synchronized(lock) {
+                        if (generation == gen && config.showPartials) _partialText.value = pieces.joinToString(" ")
+                    }
+                }
+                val result = proofreadLocal(pieces.joinToString(" "), config)
+                synchronized(lock) {
+                    if (generation == gen && _state.value == SessionState.Transcribing) completeLocalLocked(result)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { synchronized(lock) {
+                if (generation == gen) _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), false)
+            } }
+        }
+    }
+
+    private suspend fun proofreadLocal(raw: String, config: SessionConfig): DictationResult {
+        val duration = synchronized(lock) { _audioMs.value }
+        if (raw.isBlank() || config.proofread == ProofreadMode.OFF || !config.cloudProofread ||
+            config.ollamaKey.isNullOrBlank() || cloudProofreader == null)
+            return DictationResult(raw, raw, false, null, duration, null)
+        return try {
+            val corrected = cloudProofreader.proofread(raw, langOverride ?: config.lang,
+                config.proofreadPrompt, config.cloudProofreadModel, config.ollamaKey)
+            DictationResult(raw, corrected, true, null, duration, null)
+        } catch (_: CloudKeyRejected) {
+            DictationResult(raw, raw, false, null, duration, null, UiText.Res(R.string.cloud_proofread_key_rejected))
+        } catch (_: Exception) {
+            DictationResult(raw, raw, false, null, duration, null, UiText.Res(R.string.cloud_proofread_failed))
+        }
+    }
+
+    private fun completeLocalLocked(result: DictationResult) {
+        _partialText.value = ""
+        pcmChunks.clear(); chunks.clear(); bytes = 0
+        _state.value = SessionState.Done(result)
+    }
+
+    private fun concatPcmLocked(): ByteArray {
+        val result = ByteArray(pcmChunks.sumOf { it.size })
+        var offset = 0
+        for (chunk in pcmChunks) { chunk.copyInto(result, offset); offset += chunk.size }
+        return result
+    }
+    private fun trimPcmLocked(limit: Long) {
+        var remaining = limit
+        val kept = ArrayList<ByteArray>()
+        for (chunk in pcmChunks) {
+            if (remaining <= 0) break
+            val n = minOf(chunk.size.toLong(), remaining).toInt() and 1.inv()
+            if (n > 0) kept.add(if (n == chunk.size) chunk else chunk.copyOf(n))
+            remaining -= n
+        }
+        pcmChunks.clear(); pcmChunks.addAll(kept)
+    }
+    private fun toShorts(input: ByteArray): ShortArray = ShortArray(input.size / 2) { i ->
+        ((input[2 * i].toInt() and 255) or (input[2 * i + 1].toInt() shl 8)).toShort()
     }
 
     companion object {
         fun invalidConfig(config: SessionConfig): UiText? = when {
+            config.engineMode == "device" -> null
             config.server == null || config.server.url.isBlank() ->
                 UiText.Res(R.string.no_server_selected)
             config.server.token.isBlank() ->
