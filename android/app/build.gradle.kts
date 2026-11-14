@@ -14,14 +14,18 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "se.idealvision.viska.voice"
     compileSdk = 35
+    ndkVersion = "27.1.12297006"
 
     defaultConfig {
         applicationId = "se.idealvision.viska.voice"
         minSdk = 28
         targetSdk = 35
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         versionCode = 15
         versionName = "0.8.1"
     }
+
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 
     signingConfigs {
         if (keystoreProps.isNotEmpty()) {
@@ -73,5 +77,6 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

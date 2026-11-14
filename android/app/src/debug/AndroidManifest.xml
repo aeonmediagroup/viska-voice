@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: an Opus encoder smoke test that needs no androidx.test. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name="se.idealvision.viska.voice.LocalSmokeInstrumentation" android:targetPackage="se.idealvision.viska.voice" />
     <instrumentation
         android:name="se.idealvision.viska.voice.OpusSmokeInstrumentation"
         android:targetPackage="se.idealvision.viska.voice" />

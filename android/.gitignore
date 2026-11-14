@@ -6,3 +6,4 @@ keystore/
 *.jks
 .idea/
 *.iml
+app/.cxx/

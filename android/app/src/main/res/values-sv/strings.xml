@@ -182,6 +182,7 @@
     <string name="third_party_androidx">AndroidX (Core, Activity, Lifecycle, Compose, Material 3): Apache-2.0</string>
     <string name="third_party_camerax">AndroidX CameraX: Apache-2.0</string>
     <string name="third_party_zxing">ZXing core: Apache-2.0</string>
+    <string name="third_party_whisper">whisper.cpp, ggml: MIT</string>
     <string name="third_party_okhttp">OkHttp: Apache-2.0</string>
     <string name="third_party_kotlin">Kotlin, kotlinx.coroutines, kotlinx.serialization: Apache-2.0</string>
     <string name="quick_tile_label">Diktera</string>

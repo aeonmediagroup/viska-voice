@@ -9,6 +9,7 @@ object LegalText {
         R.string.third_party_camerax,
         R.string.third_party_zxing,
         R.string.third_party_okhttp,
+        R.string.third_party_whisper,
         R.string.third_party_kotlin,
     )
 }
