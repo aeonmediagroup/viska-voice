@@ -3,17 +3,17 @@ package se.idealvision.viska.voice.session
 import kotlinx.coroutines.flow.StateFlow
 import se.idealvision.viska.voice.net.DictationResult
 
-/** EditorInfo snapshot; a missing/placeholder field id needs other attributes to be trusted. */
+/**
+ * EditorInfo snapshot. Only the app decides where text goes: WebView and Compose fields report a
+ * placeholder field id (-1 or 0) and often no hint, so the field itself cannot be identified.
+ */
 data class FieldTarget(
     val packageName: String?,
     val fieldId: Int,
     val inputType: Int? = null,
     val imeOptions: Int? = null,
     val hintText: String? = null,
-) {
-    val isReliable: Boolean get() = fieldId != 0 && fieldId != -1 ||
-        (inputType != null && inputType != 0 && imeOptions != null && imeOptions != 0 && !hintText.isNullOrBlank())
-}
+)
 
 /** What the IME can do with a finished dictation. Implemented by VoiceImeService; absent when the IME is gone. */
 interface ResultSink {
@@ -40,8 +40,9 @@ enum class Delivery { COMMITTED, CLIPBOARD, EMPTY }
  *
  * - [onPanelShown] starts a dictation only when none is active, so re-showing the panel (tap elsewhere,
  *   screen on/off, focus change) never restarts a running session.
- * - [deliver] commits into the remembered target field if the IME is bound to it, else copies to the
- *   clipboard. Text is never dropped.
+ * - [deliver] commits at the cursor of the field the IME is bound to, as long as it is in the app the
+ *   dictation was started in (any field there: the user may have moved the cursor). In another app,
+ *   or with no field, the text goes to the clipboard. Text is never dropped.
  */
 class DictationCoordinator(
     private val state: StateFlow<SessionState>,
@@ -80,7 +81,7 @@ class DictationCoordinator(
     /** Decides where [text] goes. Pure, see tests. */
     fun decide(text: String, current: FieldTarget?): Delivery = when {
         text.isBlank() -> Delivery.EMPTY
-        current != null && current == target && current.isReliable -> Delivery.COMMITTED
+        current?.packageName != null && current.packageName == target?.packageName -> Delivery.COMMITTED
         else -> Delivery.CLIPBOARD
     }
 

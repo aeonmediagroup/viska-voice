@@ -44,8 +44,8 @@ class DictationCoordinatorTest {
         assertTrue(fb.copied.isEmpty())
     }
 
-    @Test fun otherFieldGoesToClipboardWithNotification() {
-        val sink = FakeSink(fieldB); co.sink = sink
+    @Test fun otherAppGoesToClipboardWithNotification() {
+        val sink = FakeSink(FieldTarget("com.other", 3)); co.sink = sink
         co.onPanelShown(fieldA) {}
         assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
         assertEquals(listOf("hej"), fb.copied)
@@ -54,45 +54,52 @@ class DictationCoordinatorTest {
         assertEquals(0, sink.switched) // panel is hidden: nothing to switch away from
     }
 
-    @Test fun otherPackageWithSameFieldIdIsAnotherField() {
+    @Test fun otherPackageWithSameFieldIdIsAnotherApp() {
         co.sink = FakeSink(FieldTarget("com.other", 7))
         co.onPanelShown(fieldA) {}
         assertEquals(Delivery.CLIPBOARD, co.deliver(result("x")))
     }
 
-    @Test fun placeholderIdWithDifferentEditorMetadataGoesToClipboard() {
-        val first = FieldTarget("com.app", 0, 1, 6, "Meddelande")
-        val changed = first.copy(hintText = "Sök")
-        val sink = FakeSink(changed); co.sink = sink
-        co.onPanelShown(first) {}
-        assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
-        assertEquals(1, fb.copiedNotified)
-        assertTrue(sink.committed.isEmpty())
+    @Test fun otherFieldInTheSameAppCommitsAtTheCursor() {
+        val sink = FakeSink(fieldB); co.sink = sink
+        co.onPanelShown(fieldA) {}
+        assertEquals(Delivery.COMMITTED, co.deliver(result("hej")))
+        assertEquals(listOf("hej"), sink.committed)
     }
 
-    @Test fun placeholderIdWithoutDisambiguatingMetadataGoesToClipboard() {
-        val field = FieldTarget("com.app", -1, 1, 0, null)
+    // WebView fields (browsers, Gmail, many chat apps) and Compose fields have a placeholder
+    // id and often no hint. Viska Voice 0.7.2–0.8.1 copied their text instead of inserting it.
+    @Test fun webViewFieldWithPlaceholderIdAndNoHintCommits() {
+        val field = FieldTarget("org.chromium.webview_shell", -1, 180385, 301989889, null)
         val sink = FakeSink(field); co.sink = sink
         co.onPanelShown(field) {}
-        assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
-        assertEquals(1, fb.copiedNotified)
+        assertEquals(Delivery.COMMITTED, co.deliver(result("hej")))
+        assertEquals(listOf("hej"), sink.committed)
+        assertTrue(fb.copied.isEmpty())
     }
 
-    @Test fun placeholderIdWithMatchingMetadataCommits() {
-        val field = FieldTarget("com.app", 0, 1, 6, "Meddelande")
+    @Test fun composeFieldWithZeroIdCommits() {
+        val field = FieldTarget("com.app", 0, 1, 0, null)
         val sink = FakeSink(field); co.sink = sink
         co.onPanelShown(field) {}
         assertEquals(Delivery.COMMITTED, co.deliver(result("hej")))
     }
 
-    @Test fun reusedValidIdWithChangedEditorMetadataGoesToClipboard() {
-        val sink = FakeSink(fieldA.copy(inputType = 2)); co.sink = sink
-        co.onPanelShown(fieldA) {}
+    @Test fun changedEditorMetadataInTheSameAppCommits() {
+        val first = FieldTarget("com.app", 0, 1, 6, "Meddelande")
+        val sink = FakeSink(first.copy(hintText = "Sök")); co.sink = sink
+        co.onPanelShown(first) {}
+        assertEquals(Delivery.COMMITTED, co.deliver(result("hej")))
+    }
+
+    @Test fun unknownStartFieldGoesToClipboard() {
+        co.sink = FakeSink(fieldA)
+        co.onPanelShown(null) {}
         assertEquals(Delivery.CLIPBOARD, co.deliver(result("hej")))
     }
 
     @Test fun clipboardWhilePanelVisibleSwitchesBack() {
-        val sink = FakeSink(fieldB, visible = true); co.sink = sink
+        val sink = FakeSink(FieldTarget("com.other", 3), visible = true); co.sink = sink
         co.onPanelShown(fieldA) {}
         co.deliver(result("hej"))
         assertEquals(1, sink.switched)

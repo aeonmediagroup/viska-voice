@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **The text is inserted where you dictate again, in every app.** Since 0.7.2, fields in web
+  pages and in apps built with Jetpack Compose (browsers, Gmail and many chat apps) could not
+  be identified, so the text went to the clipboard instead. Viska Voice now inserts at the
+  cursor of the field you are in, as long as you are still in the app where you started; only
+  in another app does the text go to the clipboard.
+
 ## [0.8.1] - 2026-11-14
 
 Viska Voice now also works without a server: the phone turns speech into text itself.
