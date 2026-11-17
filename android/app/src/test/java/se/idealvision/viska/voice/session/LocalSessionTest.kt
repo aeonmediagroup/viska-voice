@@ -58,6 +58,26 @@ class LocalSessionTest {
         assertTrue(result.proofreadApplied)
         assertTrue(transport.conns.isEmpty())
     }
+    // Pieces are transcribed while the user speaks, but proofreading must get the whole
+    // dictation at once: the intuitive prompt relies on the larger context.
+    @Test fun progressiveDictationIsProofreadOnceWithTheWholeTranscript() {
+        var pieces = 0
+        val seen = mutableListOf<String>()
+        val s = DictationSession(FakeTransport(), scope, localSpeech = LocalSpeech { _, _, _ ->
+            "del${++pieces}"
+        }, cloudProofreader = CloudProofreader { raw, _, _, _, _ ->
+            synchronized(seen) { seen.add(raw) }; "Rättad."
+        })
+        s.start(SessionConfig(null, proofread = ProofreadMode.INTUITIVE, silenceSeconds = 0.0,
+            engineMode = "device", ollamaKey = "fake", localProgressive = true))
+        val second = ByteArray(32000) { if (it % 2 == 1) 0x1f else 0 }
+        repeat(32) { s.onAudio(second) }
+        s.stop()
+        val result = awaitDone(s).result
+        assertTrue(pieces >= 2)
+        assertEquals(listOf((1..pieces).joinToString(" ") { "del$it" }), synchronized(seen) { seen.toList() })
+        assertEquals("Rättad.", result.text)
+    }
     @Test fun cloudFailurePreservesRawText() {
         val s = DictationSession(FakeTransport(), scope, localSpeech = LocalSpeech { _, _, _ -> "hej" },
             cloudProofreader = CloudProofreader { _, _, _, _, _ -> error("offline") })
