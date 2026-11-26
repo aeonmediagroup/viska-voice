@@ -35,12 +35,17 @@ class DictationSessionSimulationTest {
             @Synchronized fun textSnapshot(): List<String> = texts.toList()
         }
         private val connections = ArrayList<Conn>()
-        @Synchronized override fun open(url: String, token: String, listener: TransportListener): Connection =
+        @Synchronized override fun open(url: String, token: String, pin: String, listener: TransportListener): Connection =
             Conn(listener).also { connections.add(it) }
         @Synchronized fun snapshot(): List<Conn> = connections.toList()
     }
 
-    @Test fun randomizedReconnectsRetriesBackPressureAndTwoProducersNeverDuplicateOnOneConnection() {
+    @Test fun randomizedReconnectsRetriesBackPressureAndTwoProducersNeverDuplicateOnOneConnection() = randomized(emptyList())
+
+    @Test fun randomizedWithAServerChainKeepsEveryConnectionAPrefixOfTheSameAudio() =
+        randomized(listOf(ServerConfig("b", "wss://b.example", "tb"), ServerConfig("c", "wss://c.example", "tc")))
+
+    private fun randomized(fallbacks: List<ServerConfig>) {
         val rng = Random(SEED)
         repeat(120) { iteration ->
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -51,7 +56,7 @@ class DictationSessionSimulationTest {
                     maxQueuedBytes = 3_200, autoRecover = true, autoRetryDelayMs = 0,
                 )
                 session.start(SessionConfig(ServerConfig("test", "wss://example.test", "token"),
-                    silenceSeconds = 0.0, maxAudioSeconds = 4.0))
+                    silenceSeconds = 0.0, maxAudioSeconds = 4.0, fallbackServers = fallbacks))
                 var nextFrame = 0
                 var accepted = ByteArray(0)
                 fun frame(): ByteArray = ByteArray(3_200).also { b ->

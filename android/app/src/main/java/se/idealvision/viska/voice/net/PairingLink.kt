@@ -8,16 +8,19 @@ import java.net.URLDecoder
  * `viska-voice://pair?url=<https url>&token=<token>` (both values URL-encoded).
  *
  * [url] is always normalised to https:// (wss:// is accepted and rewritten) without trailing slash.
+ * Optional `pin=cert-sha256:<base64url>` pins the host's self-signed certificate (local network); see [PinnedTls].
+ * A link with an invalid `pin` is not a pairing link; it is never read as a link without pin.
  * The token is a secret: [toString] masks it, and nothing may log it.
  */
-data class PairingLink(val url: String, val token: String) {
+data class PairingLink(val url: String, val token: String, val pin: String = "") {
     /** Host name of [url], e.g. `pc.tail1234.ts.net`. */
     val host: String get() = hostOf(url) ?: url
 
-    /** Suggested server label: the host name up to the first dot. */
-    val defaultLabel: String get() = host.substringBefore('.').ifBlank { host }
+    /** Suggested server label: the host name up to the first dot, or the whole IPv4 address. */
+    val defaultLabel: String get() =
+        if (host.all { it.isDigit() || it == '.' }) host else host.substringBefore('.').ifBlank { host }
 
-    override fun toString() = "PairingLink(url=$url, token=***)"
+    override fun toString() = "PairingLink(url=$url, token=***, pin=${if (pin.isEmpty()) "-" else pin})"
 
     companion object {
         const val SCHEME = "viska-voice"
@@ -41,7 +44,8 @@ data class PairingLink(val url: String, val token: String) {
             val url = normaliseUrl(params["url"]) ?: return null
             val token = params["token"]?.trim().orEmpty()
             if (token.isEmpty()) return null
-            return PairingLink(url, token)
+            val pin = if ("pin" in params) params.getValue("pin").takeIf { PinnedTls.isValidPin(it) } ?: return null else ""
+            return PairingLink(url, token, pin)
         }
 
         /** Accepts https:// and wss:// only (wss is rewritten to https). */
@@ -71,7 +75,7 @@ data class PairingLink(val url: String, val token: String) {
          * Returns the updated list and the index of the paired, now active server.
          */
         fun apply(servers: List<ServerConfig>, activeIndex: Int, link: PairingLink, label: String, replaceActive: Boolean): Pair<List<ServerConfig>, Int> {
-            val server = ServerConfig(label.trim().ifBlank { link.defaultLabel }, link.url, link.token)
+            val server = ServerConfig(label.trim().ifBlank { link.defaultLabel }, link.url, link.token, link.pin)
             return if (replaceActive && activeIndex in servers.indices) {
                 servers.toMutableList().apply { this[activeIndex] = server } to activeIndex
             } else {

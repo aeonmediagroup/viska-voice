@@ -108,7 +108,7 @@ class DictationController(
         healthJob?.cancel()
         healthJob = scope.launch {
             val s = if (cfg.engineMode == "server") cfg.server else null
-            val r = s?.let { HealthChecker().check(it.url) }
+            val r = s?.let { HealthChecker().check(it.url, it.pin) }
             if (s?.url == prefs.activeServer?.url) {
                 knownServerUrl = s?.url
                 knownFeatures = if (r?.ok == true) r.features else emptySet()

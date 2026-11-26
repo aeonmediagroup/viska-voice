@@ -40,7 +40,7 @@ class DictationClientTest {
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) { received.add("bin:${bytes.size}") }
         }))
         val rec = Rec()
-        val conn = DictationClient().open("ws://${server.hostName}:${server.port}/v1/dictate", "secret", rec)
+        val conn = DictationClient().open("ws://${server.hostName}:${server.port}/v1/dictate", "secret", "", rec)
         assertEquals("open", rec.events.poll(5, TimeUnit.SECONDS))
         assertTrue(conn.sendText(Protocol.encodeStart("sv", ProofreadMode.OFF)))
         assertTrue(conn.sendBinary(ByteArray(3200)))
@@ -59,7 +59,7 @@ class DictationClientTest {
     @Test fun unauthorizedReportsFailure() {
         server.enqueue(MockResponse().setResponseCode(401))
         val rec = Rec()
-        DictationClient().open("ws://${server.hostName}:${server.port}/v1/dictate", "bad", rec)
+        DictationClient().open("ws://${server.hostName}:${server.port}/v1/dictate", "bad", "", rec)
         val ev = rec.events.poll(5, TimeUnit.SECONDS)!!
         assertEquals(UiText.Res(R.string.invalid_token_401_capital), ev)
     }

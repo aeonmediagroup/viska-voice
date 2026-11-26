@@ -10,10 +10,10 @@ import se.idealvision.viska.voice.ui.UiText
 
 /** Runs /health and (when reachable) /v1/models without requiring Android Context. */
 suspend fun testConnection(s: ServerConfig, hc: HealthChecker = HealthChecker()): List<UiText> {
-    val health = hc.check(s.url)
+    val health = hc.check(s.url, s.pin)
     val lines = mutableListOf(formatHealth(s, health))
     if (health.ok) {
-        when (val m = hc.models(s.url, s.token)) {
+        when (val m = hc.models(s.url, s.token, s.pin)) {
             is ModelsResult.Ok -> lines += formatModels(m.info)
             ModelsResult.NotAvailable -> Unit
             is ModelsResult.Failed -> lines += UiText.Res(R.string.models_failed, listOf(m.error))

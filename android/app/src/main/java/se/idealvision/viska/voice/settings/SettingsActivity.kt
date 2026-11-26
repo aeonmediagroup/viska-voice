@@ -158,6 +158,8 @@ private fun SettingsScreen(
     var progressive by remember { mutableStateOf(prefs.progressive && prefs.localProgressive) }
     var engineMode by remember { mutableStateOf(prefs.engineMode) }
     var fallbackAuto by remember { mutableStateOf(prefs.deviceFallbackAuto) }
+    var serverFallback by remember { mutableStateOf(prefs.serverFallback) }
+    val recentSegments = remember { se.idealvision.viska.voice.session.DictationRuntime.get(ctx).recentSegments }
     var showPartials by remember { mutableStateOf(prefs.showPartials) }
     var updateResult by remember { mutableStateOf<UpdateResult?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -283,6 +285,15 @@ private fun SettingsScreen(
                 stringResource(R.string.multiple_servers),
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (servers.size > 1) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.server_fallback_setting), Modifier.weight(1f))
+                        Switch(checked = serverFallback, onCheckedChange = { serverFallback = it; prefs.serverFallback = it })
+                    }
+                    Text(stringResource(R.string.server_fallback_desc), style = MaterialTheme.typography.bodySmall)
+                }
+            }
             if (servers.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = scanQr) { Text(stringResource(R.string.scan_qr)) }
@@ -290,6 +301,9 @@ private fun SettingsScreen(
                 }
             }
             }
+
+            HorizontalDivider()
+            se.idealvision.viska.voice.ui.RecentSegmentsSettings(prefs, recentSegments)
 
             HorizontalDivider()
             Text(stringResource(R.string.language_heading), style = MaterialTheme.typography.titleMedium)
@@ -494,6 +508,13 @@ private fun ServerCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
+                    if (server.pin.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.server_local_network),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                        )
+                    }
                     Text(
                         when {
                             server.url.isBlank() -> stringResource(R.string.enter_address_token)

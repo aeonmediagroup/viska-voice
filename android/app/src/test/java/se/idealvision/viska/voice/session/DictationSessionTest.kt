@@ -9,10 +9,12 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import se.idealvision.viska.voice.audio.AudioEncoder
+import se.idealvision.viska.voice.local.LocalSpeech
 import se.idealvision.viska.voice.net.*
 
 class FakeTransport : Transport {
-    class Conn(val url: String, val token: String, val listener: TransportListener) : Connection {
+    class Conn(val url: String, val token: String, val listener: TransportListener, val pin: String = "") : Connection {
         val texts = ArrayList<String>()
         val binaries = ArrayList<ByteArray>()
         var closed = false
@@ -27,8 +29,8 @@ class FakeTransport : Transport {
         val audioBytes get() = binaries.sumOf { it.size }
     }
     val conns = ArrayList<Conn>()
-    override fun open(url: String, token: String, listener: TransportListener): Connection =
-        Conn(url, token, listener).also { conns += it }
+    override fun open(url: String, token: String, pin: String, listener: TransportListener): Connection =
+        Conn(url, token, listener, pin).also { conns += it }
 }
 
 class DictationSessionTest {
@@ -60,6 +62,15 @@ class DictationSessionTest {
         s.stop()
         assertEquals(SessionState.Transcribing, s.state.value)
         assertEquals("""{"type":"end","proofread":"intuitive"}""", c.texts.last())
+    }
+
+    @Test fun pinOfTheServerIsPassedToTheTransport() {
+        val s = session()
+        s.start(cfg.copy(server = selected.copy(pin = "cert-sha256:" + "A".repeat(43))))
+        assertEquals("cert-sha256:" + "A".repeat(43), ft.conns.single().pin)
+        val t = session()
+        t.start(cfg)
+        assertEquals("", ft.conns.last().pin)
     }
 
     @Test fun progressivePartialsRespectSequenceAndState() {
@@ -515,5 +526,248 @@ class DictationSessionTest {
         s.setLang("en")
         s.stop()
         assertEquals("""{"type":"end","proofread":"intuitive","lang":"en"}""", ft.conns[0].texts.last())
+    }
+
+    // ---- server chain (fallback between servers) ----
+
+    private val srvA = ServerConfig("A", "wss://a.example", "tok-a")
+    private val srvB = ServerConfig("B", "wss://b.example", "tok-b")
+    private val srvC = ServerConfig("", "https://c.example:8766", "tok-c")
+    private val chainCfg = SessionConfig(srvA, "sv", ProofreadMode.INTUITIVE, silenceSeconds = 0.0,
+        fallbackServers = listOf(srvB, srvC))
+    private val offline = UiText.Res(R.string.external_error, listOf(UiText.Raw("offline")))
+    private val unauthorized = UiText.Res(R.string.invalid_token_401_capital)
+
+    @Test fun activeServerDoesNotAnswerSoTheNextOneGetsTheWholeUtteranceWhileRecording() {
+        val s = session()
+        s.start(chainCfg.copy(progressive = true))
+        assertEquals(ConnState.Connecting(srvA), s.connection.value)
+        s.onAudio(frame()); s.onAudio(frame())
+        ft.conns[0].listener.onOpen()
+        ft.conns[0].listener.onText("""{"type":"partial","seq":1,"text":"halv"}""")
+        ft.conns[0].listener.onFailure(offline)
+        assertEquals(SessionState.Recording, s.state.value) // recording goes on
+        assertEquals(2, ft.conns.size)
+        assertEquals("wss://b.example/v1/dictate", ft.conns[1].url)
+        assertEquals("tok-b", ft.conns[1].token)
+        assertEquals(ConnState.Connecting(srvB), s.connection.value)
+        assertEquals("", s.partialText.value) // the earlier server's partials are dropped
+        ft.conns[1].listener.onOpen()
+        assertEquals(ConnState.Connected(srvB), s.connection.value)
+        assertEquals(2, ft.conns[1].binaries.size) // everything recorded so far, from the start
+        s.onAudio(frame())
+        assertEquals(3, ft.conns[1].binaries.size) // and the audio keeps streaming
+        s.stop()
+        assertTrue(ft.conns[1].texts.last().contains("\"end\""))
+        ft.conns[1].listener.onText(okResult)
+        val done = s.state.value as SessionState.Done
+        assertEquals(UiText.Res(R.string.server_fallback_used, listOf(UiText.Raw("A"), UiText.Raw("B"))), done.result.notice)
+        assertEquals(srvB, s.resultServer)
+    }
+
+    @Test fun anActiveServerResultHasNoFallbackNotice() {
+        val s = session()
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText(okResult)
+        assertNull((s.state.value as SessionState.Done).result.notice)
+        assertEquals(srvA, s.resultServer)
+    }
+
+    @Test fun connectTimeoutMovesOnToTheNextServer() {
+        val s = session(timeout = 60)
+        s.start(chainCfg)
+        waitFor { ft.conns.size >= 2 }
+        assertEquals("wss://b.example/v1/dictate", ft.conns[1].url)
+        assertEquals(ConnState.Connecting(srvB), s.connection.value)
+    }
+
+    @Test fun closedBeforeResultAndServerErrorsMoveOn() {
+        for (error in listOf("not_ready", "internal", "model_not_installed")) {
+            val local = FakeTransport()
+            val s = DictationSession(local, scope, connectTimeoutMs = 3000, autoRecover = false)
+            s.start(chainCfg); s.onAudio(frame()); local.conns[0].listener.onOpen(); s.stop()
+            local.conns[0].listener.onText("""{"type":"error","code":"$error","message":"x"}""")
+            assertEquals(error, 2, local.conns.size)
+            assertEquals(error, SessionState.Transcribing, s.state.value)
+        }
+        val s = session()
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onClosed()
+        assertEquals(2, ft.conns.size)
+    }
+
+    @Test fun unauthorizedActiveServerDoesNotStopTheChain() {
+        val s = session()
+        s.start(chainCfg); s.onAudio(frame())
+        ft.conns[0].listener.onFailure(unauthorized)
+        assertEquals(2, ft.conns.size)
+        assertEquals(SessionState.Recording, s.state.value)
+        ft.conns[1].listener.onOpen(); s.stop()
+        ft.conns[1].listener.onText(okResult)
+        assertTrue(s.state.value is SessionState.Done)
+    }
+
+    @Test fun serverErrorCodeForABadTokenAlsoMovesOn() {
+        val s = session()
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"unauthorized","message":"no"}""")
+        assertEquals(2, ft.conns.size)
+    }
+
+    @Test fun whenEveryServerAnswers401TheTokenErrorIsShownWithoutLocalFallback() {
+        val s = DictationSession(ft, scope, connectTimeoutMs = 3000, autoRecover = true, autoRetryDelayMs = 0,
+            localSpeech = LocalSpeech { _, _, _ -> "x" }, localAvailable = { true })
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onFailure(unauthorized)
+        ft.conns[1].listener.onFailure(unauthorized)
+        assertEquals(SessionState.Transcribing, s.state.value)
+        ft.conns[2].listener.onFailure(unauthorized)
+        val e = s.state.value as SessionState.Error
+        assertEquals(unauthorized, e.message)
+        assertFalse(e.retryable)
+        assertFalse(s.canTranscribeOnDevice.value)
+        assertEquals(3, ft.conns.size) // no automatic resend on a bad token
+    }
+
+    @Test fun mixedFailuresAreNotATokenErrorAndOfferTheLocalFallback() {
+        val s = DictationSession(ft, scope, connectTimeoutMs = 3000, autoRecover = false,
+            localSpeech = LocalSpeech { _, _, _ -> "x" }, localAvailable = { true })
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onFailure(unauthorized)
+        ft.conns[1].listener.onFailure(offline)
+        ft.conns[2].listener.onFailure(offline)
+        val e = s.state.value as SessionState.Error
+        assertEquals(UiText.Res(R.string.cannot_reach_server, listOf(offline)), e.message)
+        assertTrue(e.retryable)
+        assertTrue(s.canTranscribeOnDevice.value)
+    }
+
+    @Test fun badRequestEmptyAudioAndTooLongDoNotSwitchServer() {
+        val s = session()
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onText("""{"type":"error","code":"bad_request","message":"x"}""")
+        assertEquals(1, ft.conns.size)
+        assertTrue(s.state.value is SessionState.Error)
+        val t = FakeTransport()
+        val e = DictationSession(t, scope, autoRecover = false)
+        e.start(chainCfg); t.conns[0].listener.onOpen(); e.stop()
+        t.conns[0].listener.onText("""{"type":"error","code":"empty_audio","message":"x"}""")
+        assertEquals(1, t.conns.size)
+        assertTrue(e.state.value is SessionState.Done)
+        val u = FakeTransport()
+        val l = DictationSession(u, scope, autoRecover = false)
+        l.start(chainCfg); l.onAudio(frame()); u.conns[0].listener.onOpen(); l.stop()
+        u.conns[0].listener.onText("""{"type":"error","code":"too_long","message":"x"}""")
+        assertEquals(1, u.conns.size)
+        assertEquals(tooLongMessage, (l.state.value as SessionState.Error).message)
+    }
+
+    @Test fun withoutFallbackServersNothingSwitches() {
+        val s = session()
+        s.start(chainCfg.copy(fallbackServers = emptyList())); s.onAudio(frame())
+        ft.conns[0].listener.onFailure(offline)
+        s.stop()
+        assertEquals(1, ft.conns.size)
+        assertTrue(s.state.value is SessionState.Error)
+    }
+
+    @Test fun fallbackServersGetPlainPcmAndNoProgressiveWhileTheActiveOneGetsOpus() {
+        val s = DictationSession(ft, scope, autoRecover = false, encoderFactory = {
+            object : AudioEncoder {
+                override val codec = "opus"
+                override fun encode(pcm: ByteArray) = byteArrayOf(1)
+                override fun finish() = byteArrayOf(2)
+                override fun release() = Unit
+            }
+        })
+        s.start(chainCfg.copy(progressive = true, features = setOf("opus")))
+        s.onAudio(frame()); s.onAudio(frame())
+        ft.conns[0].listener.onOpen()
+        assertTrue(ft.conns[0].texts.first().contains("\"codec\":\"opus\""))
+        assertTrue(ft.conns[0].texts.first().contains("\"progressive\":true"))
+        assertEquals(listOf(1, 1), ft.conns[0].binaries.map { it[0].toInt() })
+        ft.conns[0].listener.onFailure(offline)
+        ft.conns[1].listener.onOpen()
+        val start = ft.conns[1].texts.first()
+        assertFalse(start, start.contains("codec"))
+        assertFalse(start, start.contains("progressive"))
+        assertEquals(2, ft.conns[1].binaries.size)
+        assertTrue(ft.conns[1].binaries.all { it.size == 3200 })
+        assertEquals("pcm16", s.lastCodec)
+        s.onAudio(frame()); s.stop()
+        assertEquals(3, ft.conns[1].binaries.size)
+        assertTrue(ft.conns[1].binaries.all { it.size == 3200 }) // never the Opus tail
+    }
+
+    @Test fun everyServerIsTriedOnceThenTheActiveOneGetsTheUsualSingleResend() {
+        val s = session(recover = true)
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onFailure(offline)
+        ft.conns[1].listener.onFailure(offline)
+        assertEquals(3, ft.conns.size)
+        assertEquals("wss://c.example:8766/v1/dictate", ft.conns[2].url)
+        assertEquals(ConnState.Connecting(srvC), s.connection.value)
+        ft.conns[2].listener.onFailure(offline)
+        waitFor { ft.conns.size == 4 }
+        assertEquals(listOf("wss://a.example/v1/dictate", "wss://b.example/v1/dictate", "wss://c.example:8766/v1/dictate", "wss://a.example/v1/dictate"),
+            ft.conns.map { it.url })
+        assertEquals(ConnState.Connecting(srvA), s.connection.value)
+        ft.conns[3].listener.onFailure(offline) // the resend does not start a new round
+        assertEquals(4, ft.conns.size)
+        val e = s.state.value as SessionState.Error
+        assertEquals(UiText.Res(R.string.cannot_reach_server, listOf(offline)), e.message)
+        assertTrue(e.retryable)
+    }
+
+    @Test fun retryStartsOverFromTheActiveServerWithTheWholeChain() {
+        val s = session()
+        s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
+        ft.conns[0].listener.onFailure(offline)
+        ft.conns[1].listener.onFailure(offline)
+        ft.conns[2].listener.onFailure(offline)
+        assertTrue(s.state.value is SessionState.Error)
+        s.retry()
+        assertEquals(4, ft.conns.size)
+        assertEquals("wss://a.example/v1/dictate", ft.conns[3].url)
+        assertEquals(ConnState.Connecting(srvA), s.connection.value)
+        ft.conns[3].listener.onFailure(offline)
+        assertEquals(5, ft.conns.size)
+        assertEquals("wss://b.example/v1/dictate", ft.conns[4].url)
+        ft.conns[4].listener.onOpen()
+        assertEquals(1, ft.conns[4].binaries.size)
+        ft.conns[4].listener.onText(okResult)
+        assertTrue(s.state.value is SessionState.Done)
+    }
+
+    @Test fun trimmingAfterSwitchingFromOpusCutsThePcmAndKeepsBothNotices() {
+        val s = DictationSession(ft, scope, autoRecover = false, encoderFactory = {
+            object : AudioEncoder {
+                override val codec = "opus"
+                override fun encode(pcm: ByteArray) = byteArrayOf(1)
+                override fun finish() = byteArrayOf(2)
+                override fun release() = Unit
+            }
+        })
+        s.start(chainCfg.copy(maxAudioSeconds = 600.0, features = setOf("opus")))
+        repeat(1210) { s.onAudio(frame()) }
+        ft.conns[0].listener.onOpen()
+        ft.conns[0].listener.onFailure(offline)
+        ft.conns[1].listener.onOpen()
+        ft.conns[1].listener.onText("""{"type":"error","code":"too_long","max_audio_seconds":120}""")
+        assertEquals(3, ft.conns.size)
+        assertEquals("wss://b.example/v1/dictate", ft.conns[2].url)
+        assertEquals(3_824_000L, s.bufferedBytes)
+        ft.conns[2].listener.onOpen()
+        assertEquals(3_824_000, ft.conns[2].audioBytes)
+        ft.conns[2].listener.onText(okResult)
+        val trimmed = UiText.Res(R.string.audio_trimmed, listOf(UiText.Res(R.string.duration_minutes, listOf(2))))
+        val used = UiText.Res(R.string.server_fallback_used, listOf(UiText.Raw("A"), UiText.Raw("B")))
+        assertEquals(UiText.Res(R.string.notices_joined, listOf(used, trimmed)), (s.state.value as SessionState.Done).result.notice)
+    }
+
+    @Test fun serverWithoutLabelIsNamedByItsHost() {
+        assertEquals("c.example", srvC.displayName)
+        assertEquals("A", srvA.displayName)
+        assertEquals("host.example", ServerConfig("  ", "host.example/x", "t").displayName)
     }
 }

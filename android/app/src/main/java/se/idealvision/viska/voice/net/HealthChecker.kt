@@ -43,27 +43,30 @@ class HealthChecker(
         .connectTimeout(3, TimeUnit.SECONDS)
         .build(),
 ) {
+    /** Without a pin the plain client is used unchanged. */
+    private fun clientFor(pin: String): OkHttpClient = if (pin.isEmpty()) client else PinnedTls.client(client, pin)
+
     /** GET {base}/health (no token needed). Never throws. */
-    suspend fun check(serverBase: String): HealthResult = withContext(Dispatchers.IO) {
+    suspend fun check(serverBase: String, pin: String = ""): HealthResult = withContext(Dispatchers.IO) {
         val url = Protocol.healthUrl(serverBase) ?: return@withContext HealthResult(false, null, error = UiText.Res(R.string.invalid_address))
         val t0 = System.nanoTime()
         try {
-            client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            clientFor(pin).newCall(Request.Builder().url(url).build()).execute().use { r ->
                 val rtt = (System.nanoTime() - t0) / 1_000_000
                 if (!r.isSuccessful) return@use HealthResult(false, rtt, error = UiText.Res(R.string.http_error, listOf(r.code)))
                 parse(r.body?.string().orEmpty(), rtt)
             }
         } catch (e: Exception) {
-            HealthResult(false, null, error = UiText.Res(R.string.external_error, listOf(UiText.Raw(e.message ?: e.javaClass.simpleName))))
+            HealthResult(false, null, error = ConnectionErrors.describe(e, serverBase, pin))
         }
     }
 
     /** GET {base}/v1/models with the bearer token. Never throws; 404 is [ModelsResult.NotAvailable]. */
-    suspend fun models(serverBase: String, token: String): ModelsResult = withContext(Dispatchers.IO) {
+    suspend fun models(serverBase: String, token: String, pin: String = ""): ModelsResult = withContext(Dispatchers.IO) {
         val url = Protocol.modelsUrl(serverBase) ?: return@withContext ModelsResult.Failed(UiText.Res(R.string.invalid_address))
         try {
             val req = Request.Builder().url(url).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }.build()
-            client.newCall(req).execute().use { r ->
+            clientFor(pin).newCall(req).execute().use { r ->
                 when {
                     r.code == 404 -> ModelsResult.NotAvailable
                     r.code == 401 -> ModelsResult.Failed(UiText.Res(R.string.invalid_token_401))
@@ -72,7 +75,7 @@ class HealthChecker(
                 }
             }
         } catch (e: Exception) {
-            ModelsResult.Failed(UiText.Res(R.string.external_error, listOf(UiText.Raw(e.message ?: e.javaClass.simpleName))))
+            ModelsResult.Failed(ConnectionErrors.describe(e, serverBase, pin))
         }
     }
 

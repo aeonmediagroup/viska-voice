@@ -85,6 +85,9 @@ fun DictationPanel(
     modifier: Modifier = Modifier,
     /** Which host runs the dictation; a notice is shown while it is the IME-only fallback. */
     hostActive: StateFlow<HostPath?>? = null,
+    /** Recent segments and how to insert one at the cursor (the IME only); null hides the button. */
+    recent: StateFlow<List<se.idealvision.viska.voice.session.RecentSegment>>? = null,
+    onInsertRecent: ((String) -> Unit)? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val host by (hostActive ?: remember { kotlinx.coroutines.flow.MutableStateFlow<HostPath?>(null) }).collectAsState()
@@ -99,6 +102,9 @@ fun DictationPanel(
     val canTranscribeOnDevice by controller.session.canTranscribeOnDevice.collectAsState()
     val onPhone = controller.session.engineMode == "device"
     var mode by remember { mutableStateOf(controller.prefs.proofread) }
+    val recentItems by (recent ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<se.idealvision.viska.voice.session.RecentSegment>()) }).collectAsState()
+    var showRecent by remember { mutableStateOf(false) }
+    val canShowRecent = onInsertRecent != null && recentItems.isNotEmpty()
 
     // Edge-to-edge (target SDK 35) draws the IME behind a three-button navigation bar, so the
     // surface extends under it and the content keeps clear of it.
@@ -145,7 +151,24 @@ fun DictationPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (showRecent && canShowRecent) {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(recentItems.size) { i ->
+                        val segment = recentItems[i]
+                        RecentSegmentRow(
+                            segment,
+                            primaryLabel = stringResource(R.string.recent_segments_insert),
+                            onPrimary = { showRecent = false; onInsertRecent!!(segment.text) },
+                            secondaryLabel = stringResource(R.string.recent_segments_copy),
+                            onSecondary = { copySegment(ctx, segment.text) },
+                            maxLines = 2,
+                        )
+                    }
+                }
+            } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when (val s = state) {
                     SessionState.Recording -> RecordingContent(level, audioMs, DictationLimits.warnSeconds(audioMs, maxMs),
                         if (controller.prefs.showPartials) partialText else "", onStop = controller::stop)
@@ -188,6 +211,9 @@ fun DictationPanel(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+                if (canShowRecent) TextButton(onClick = { showRecent = !showRecent }) {
+                    Text(stringResource(if (showRecent) R.string.recent_segments_back else R.string.recent_segments_heading))
+                }
             }
         }
     }

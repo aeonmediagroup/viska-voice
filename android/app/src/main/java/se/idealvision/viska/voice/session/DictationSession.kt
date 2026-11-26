@@ -48,6 +48,11 @@ data class SessionConfig(
     val cloudProofread: Boolean = true,
     val cloudProofreadModel: String = "deepseek-v4.1-flash:1017",
     val ollamaKey: String? = null,
+    /**
+     * Servers to try, in this order, when [server] fails (see [DictationSession]). They get the whole
+     * utterance as PCM16 and no progressive mode. Empty = no automatic switch.
+     */
+    val fallbackServers: List<ServerConfig> = emptyList(),
 ) {
     // Never expose secrets via diagnostic/log output, including accidental data-class printing.
     override fun toString(): String = "SessionConfig(engineMode=$engineMode, lang=$lang, proofread=$proofread)"
@@ -122,8 +127,17 @@ class DictationSession(
     private var authenticationFailed = false
     private var bytes = 0L // Original PCM bytes, never compressed payload length.
     private var encoder: AudioEncoder? = null
-    val lastCodec: String get() = synchronized(lock) { codec }
+    val lastCodec: String get() = synchronized(lock) { wireCodecLocked() }
     private var codec = "pcm16"
+    // Server chain: the selected server first, then cfg.fallbackServers. A server is tried once per utterance.
+    private var chain: List<ServerConfig> = emptyList()
+    private var chainIndex = 0
+    /** No further server to switch to (all tried, or the error concerns the audio itself). */
+    private var chainDone = false
+    private val authFailedIndexes = HashSet<Int>()
+    private var resultServerValue: ServerConfig? = null
+    /** The server that delivered the last result (null for a result made on the phone). Valid until [reset]/[start]. */
+    val resultServer: ServerConfig? get() = synchronized(lock) { resultServerValue }
     private var sent = 0
     private var conn: Connection? = null
     private var gen = 0
@@ -154,6 +168,8 @@ class DictationSession(
         chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
         ended = false; endSent = false; allFailed = false; autoRetried = false; tooLongRetried = false
         hostLimitSeconds = null; notice = null; lastError = null; authenticationFailed = false
+        resetChainLocked(config)
+        resultServerValue = null
         _canTranscribeOnDevice.value = false
         localJob?.cancel(); localJob = null; localQueue?.close(); localQueue = null; localSegmenter = null
         detector = SilenceDetector((config.silenceSeconds * 1000).toLong())
@@ -274,6 +290,8 @@ class DictationSession(
         // may reject the original language already there).
         langOverride?.let { cfg = cfg.copy(lang = it); langOverride = null }
         ended = true; endSent = false; allFailed = false; autoRetried = true; sent = 0
+        // Start over from the selected server with the whole chain.
+        resetChainLocked(cfg); authenticationFailed = false
         _state.value = SessionState.Transcribing
         if (cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } != true) finalErrorLocked() else connectLocked()
     }
@@ -318,7 +336,16 @@ class DictationSession(
     // complete stream; a too_long response becomes a retryable error for Opus.
     private fun trimLocked(limit: Long) {
         val target = limit.coerceAtLeast(0) and 1L.inv()
-        if (bytes <= target || codec != "pcm16") return
+        if (bytes <= target) return
+        if (codec != "pcm16") {
+            // The recorded stream is Ogg Opus. Only a fallback server (PCM16 from pcmChunks) can have it cut.
+            if (chainIndex == 0) return
+            trimPcmLocked(target)
+            bytes = target
+            sent = minOf(sent, pcmChunks.size)
+            _audioMs.value = bytes / 32
+            return
+        }
         var remaining = target
         val kept = ArrayList<ByteArray>()
         for (chunk in chunks) {
@@ -330,7 +357,7 @@ class DictationSession(
         chunks.clear(); chunks.addAll(kept)
         trimPcmLocked(target)
         bytes = target - remaining
-        sent = minOf(sent, chunks.size)
+        sent = minOf(sent, wireChunksLocked().size)
         _audioMs.value = bytes / 32
     }
 
@@ -368,7 +395,7 @@ class DictationSession(
     private fun connectLocked() {
         teardownLocked()
         sent = 0; endSent = false
-        val server = cfg.server ?: return
+        val server = chain.getOrNull(chainIndex) ?: return
         val myGen = gen
         _conn.value = ConnState.Connecting(server)
         val url = Protocol.dictateUrl(server.url)
@@ -384,13 +411,13 @@ class DictationSession(
             }
         }
         conn = try {
-            transport.open(url, server.token, listener)
+            transport.open(url, server.token, server.pin, listener)
         } catch (e: Exception) {
             failAttemptLocked(e.message?.let { UiText.Res(R.string.external_error, listOf(UiText.Raw(it))) } ?: UiText.Res(R.string.cannot_connect)); return
         }
         timeoutJob = scope.launch {
             delay(connectTimeoutMs)
-            synchronized(lock) { if (myGen == gen && !open) failAttemptLocked(UiText.Res(R.string.connection_timeout, listOf(server.label))) }
+            synchronized(lock) { if (myGen == gen && !open) failAttemptLocked(if (server.pin.isNotEmpty()) UiText.Res(R.string.lan_timeout) else UiText.Res(R.string.connection_timeout, listOf(server.label))) }
         }
     }
 
@@ -400,8 +427,10 @@ class DictationSession(
         open = true
         timeoutJob?.cancel(); timeoutJob = null
         val c = conn ?: return
-        _conn.value = ConnState.Connected(cfg.server!!)
-        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt, progressive = cfg.progressive, codec = codec))
+        _conn.value = ConnState.Connected(chain[chainIndex])
+        // A fallback server's features are unknown: plain PCM16, no progressive mode.
+        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt,
+            progressive = cfg.progressive && chainIndex == 0, codec = wireCodecLocked()))
         pumpLocked()
     }
 
@@ -409,7 +438,8 @@ class DictationSession(
     private fun pumpLocked() {
         val c = conn ?: return
         val myGen = gen
-        while (sent < chunks.size) {
+        val wire = wireChunksLocked()
+        while (sent < wire.size) {
             val queued = c.queuedBytes()
             if (queued > maxQueuedBytes) {
                 if (_state.value == SessionState.Transcribing) {
@@ -437,7 +467,7 @@ class DictationSession(
             }
             lastQueued = Long.MAX_VALUE
             stalledSince = 0L
-            if (!c.sendBinary(chunks[sent])) { failAttemptLocked(UiText.Res(R.string.cannot_send_audio)); return }
+            if (!c.sendBinary(wire[sent])) { failAttemptLocked(UiText.Res(R.string.cannot_send_audio)); return }
             sent++
         }
         if (ended && !endSent) {
@@ -484,7 +514,7 @@ class DictationSession(
                         tooLongRetried = true
                         setHostLimitLocked(limit)
                         val before = bytes
-                        if (codec == "opus" && bytes > DictationLimits.maxBytes(limit - 0.5)) {
+                        if (wireCodecLocked() == "opus" && bytes > DictationLimits.maxBytes(limit - 0.5)) {
                             releaseEncoderLocked()
                             teardownLocked()
                             _state.value = SessionState.Error(UiText.Res(R.string.host_audio_too_long), true)
@@ -514,6 +544,7 @@ class DictationSession(
                     }
                 }
                 "model_not_installed" -> {
+                    if (switchToNextServerLocked()) return
                     // Keep the audio: the user can
                     // switch the language chip and press "Försök igen". Can also arrive while still recording.
                     val lang = if (endSent) langOverride ?: cfg.lang else cfg.lang
@@ -526,8 +557,10 @@ class DictationSession(
                     offerFallbackLocked()
                 }
                 else -> {
-                    if (m.code in setOf("unauthorized", "invalid_token", "authentication_failed", "auth_failed")) authenticationFailed = true
-                    failAttemptLocked(UiText.Res(R.string.server_error, listOf(UiText.Raw(m.code), UiText.Raw(m.message))))
+                    val auth = m.code in setOf("unauthorized", "invalid_token", "authentication_failed", "auth_failed")
+                    // bad_request concerns the audio itself: another server would not help.
+                    failAttemptLocked(UiText.Res(R.string.server_error, listOf(UiText.Raw(m.code), UiText.Raw(m.message))),
+                        auth = auth, switchServer = m.code != "bad_request")
                 }
                 }
             }
@@ -536,7 +569,7 @@ class DictationSession(
                 if (_state.value == SessionState.Recording) {
                     m.maxAudioSeconds?.let { if (it > 0.5) setHostLimitLocked(it) }
                     if (bytes >= maxBytes) {
-                        if (codec == "opus") {
+                        if (wireCodecLocked() == "opus") {
                             // The already encoded stream must remain complete.
                             stopLocked()
                         } else {
@@ -555,13 +588,52 @@ class DictationSession(
         teardownLocked(graceful = true)
         chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
         _canTranscribeOnDevice.value = false
-        _state.value = SessionState.Done(r.copy(notice = notice))
+        resultServerValue = chain.getOrNull(chainIndex)
+        // The fallback notice goes first; an existing one (e.g. audio_trimmed) follows after it.
+        val fallbackNotice = if (chainIndex > 0) UiText.Res(R.string.server_fallback_used,
+            listOf(UiText.Raw(chain[0].displayName), UiText.Raw(chain[chainIndex].displayName))) else null
+        val combined = when {
+            fallbackNotice != null && notice != null -> UiText.Res(R.string.notices_joined, listOf(fallbackNotice, notice!!))
+            else -> fallbackNotice ?: notice
+        }
+        _state.value = SessionState.Done(r.copy(notice = combined))
     }
 
-    private fun failAttemptLocked(reason: UiText) {
+    private fun resetChainLocked(config: SessionConfig) {
+        chain = listOfNotNull(config.server) +
+            config.fallbackServers.filter { it.url.isNotBlank() && it.token.isNotBlank() }
+        chainIndex = 0; chainDone = false
+        authFailedIndexes.clear()
+    }
+
+    /** Fallback servers get plain PCM16 from [pcmChunks]; the selected server gets what the encoder made. */
+    private fun wireCodecLocked() = if (chainIndex > 0) "pcm16" else codec
+    private fun wireChunksLocked(): List<ByteArray> = if (chainIndex > 0) pcmChunks else chunks
+
+    /**
+     * The current server failed: go on with the next one in the chain from the start of the utterance
+     * (also while still recording; the audio keeps streaming to it). False when there is none left.
+     */
+    private fun switchToNextServerLocked(auth: Boolean = false): Boolean {
+        if (auth) authFailedIndexes.add(chainIndex)
+        if (chainDone || chainIndex + 1 >= chain.size || cfg.engineMode != "server") return false
+        chainIndex++
+        // Limits learned from the previous server do not apply to the next one.
+        hostLimitSeconds = null; tooLongRetried = false
+        maxBytes = DictationLimits.maxBytes(cfg.maxAudioSeconds)
+        _maxMs.value = maxBytes / (DictationLimits.BYTES_PER_SECOND / 1000)
+        connectLocked()
+        return true
+    }
+
+    private fun failAttemptLocked(reason: UiText, auth: Boolean = false, switchServer: Boolean = true) {
         lastError = reason
-        if (reason is UiText.Res && reason.id == R.string.invalid_token_401_capital) authenticationFailed = true
+        val isAuth = auth || (reason is UiText.Res && reason.id == R.string.invalid_token_401_capital)
         teardownLocked()
+        if (switchServer) { if (switchToNextServerLocked(isAuth)) return } else if (isAuth) authFailedIndexes.add(chainIndex)
+        chainDone = true
+        // A bad token is only final when every server in the chain rejected it.
+        if (chain.isNotEmpty() && authFailedIndexes.size >= chain.size) authenticationFailed = true
         allFailed = true
         _conn.value = ConnState.Failed(reason)
         // Keep recording locally; surface the error only on stop.
@@ -582,6 +654,7 @@ class DictationSession(
                 synchronized(lock) {
                     if (myGen == gen && _state.value == SessionState.Transcribing) {
                         allFailed = false
+                        chainIndex = 0 // one more try at the selected server; chainDone stays set
                         connectLocked()
                     }
                 }

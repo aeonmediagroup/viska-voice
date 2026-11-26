@@ -195,8 +195,45 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = sp.getString(K_DIAG, null)
         set(v) = sp.edit().putString(K_DIAG, v).apply()
 
+    /**
+     * Try the next server when the selected one fails (default on). The selected server is always first,
+     * the others follow in the order of the list.
+     */
+    var serverFallback: Boolean
+        get() = sp.getBoolean(K_FALLBACK, true)
+        set(v) = sp.edit().putBoolean(K_FALLBACK, v).apply()
+
+    /** Keep the latest dictations, encrypted, on this phone (default on). Turning it off clears them. */
+    var recentSegmentsEnabled: Boolean
+        get() = sp.getBoolean(K_RECENT_ON, true)
+        set(v) = sp.edit().putBoolean(K_RECENT_ON, v).apply()
+
+    /** How many recent segments to keep, 1..50 (default 5). */
+    var recentSegmentsLimit: Int
+        get() = sp.getInt(K_RECENT_LIMIT, DEFAULT_RECENT_LIMIT).coerceIn(MIN_RECENT_LIMIT, MAX_RECENT_LIMIT)
+        set(v) = sp.edit().putInt(K_RECENT_LIMIT, v.coerceIn(MIN_RECENT_LIMIT, MAX_RECENT_LIMIT)).apply()
+
+    /**
+     * Calls [onChange] when the recent-segments settings change. The returned handle must be kept
+     * referenced by the caller (SharedPreferences holds its listeners weakly).
+     */
+    fun observeRecentSegmentsSettings(onChange: () -> Unit): Any {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == K_RECENT_ON || key == K_RECENT_LIMIT) onChange()
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        return listener
+    }
+
+    /** The servers to try after the selected one: the others, in list order, that have an address and a token. */
+    private fun fallbackServerList(): List<ServerConfig> {
+        if (!serverFallback) return emptyList()
+        val active = activeServerIndex
+        return servers.filterIndexed { i, s -> i != active && s.url.isNotBlank() && s.token.isNotBlank() }
+    }
+
     fun sessionConfig() = SessionConfig(
-        server = activeServer, lang = defaultLanguage(),
+        server = activeServer, fallbackServers = fallbackServerList(), lang = defaultLanguage(),
         engineMode = engineMode, localModelId = localModelFor(defaultLanguage()),
         localProgressive = localProgressive, deviceFallbackAuto = deviceFallbackAuto,
         cloudProofread = cloudProofread, cloudProofreadModel = cloudProofreadModel,
@@ -224,13 +261,19 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         private const val K_SILENCE = "silence_seconds"
         private const val K_MAX_MIN = "max_minutes"
         private const val K_DIAG = "diagnostics"
+        private const val K_FALLBACK = "server_fallback"
+        private const val K_RECENT_ON = "recent_segments_enabled"
+        private const val K_RECENT_LIMIT = "recent_segments_limit"
+        const val DEFAULT_RECENT_LIMIT = 5
+        const val MIN_RECENT_LIMIT = 1
+        const val MAX_RECENT_LIMIT = 50
 
         /** Public builds ship with no servers; the user pairs with their own Viska host. */
         val DEFAULT_SERVERS: List<ServerConfig> = emptyList()
 
         fun encodeServers(list: List<ServerConfig>): String = buildJsonArray {
             list.forEach {
-                add(buildJsonObject { put("label", it.label); put("url", it.url); put("token", it.token) })
+                add(buildJsonObject { put("label", it.label); put("url", it.url); put("token", it.token); put("pin", it.pin) })
             }
         }.toString()
 
@@ -243,6 +286,7 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
                         (o["label"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                         (o["url"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                         (o["token"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                        (o["pin"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                     )
                 }
             } catch (e: Exception) {

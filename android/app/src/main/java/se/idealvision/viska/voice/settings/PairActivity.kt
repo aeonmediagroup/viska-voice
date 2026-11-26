@@ -72,8 +72,11 @@ private fun Message(text: String, onClose: () -> Unit) {
 private fun PairScreen(link: PairingLink, prefs: ViskaPrefs, onClose: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var replaceActive by remember { mutableStateOf(prefs.activeServer != null) }
-    var label by remember { mutableStateOf(link.defaultLabel) }
+    // Re-pairing the same address replaces that server; a new address is added next to the others.
+    var replaceActive by remember { mutableStateOf(prefs.activeServer?.url == link.url) }
+    var label by remember {
+        mutableStateOf(if (link.pin.isNotEmpty() && link.host.all { it.isDigit() || it == '.' }) ctx.getString(R.string.local_network_label) else link.defaultLabel)
+    }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     val results = remember { mutableStateListOf<UiText>() }
@@ -86,6 +89,9 @@ private fun PairScreen(link: PairingLink, prefs: ViskaPrefs, onClose: () -> Unit
             Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.pair_host_question, link.host), style = MaterialTheme.typography.titleMedium)
             Text(link.url, style = MaterialTheme.typography.bodyMedium)
+            if (link.pin.isNotEmpty()) {
+                Text(stringResource(R.string.pair_local_network), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
             if (!done) {
                 if (prefs.activeServer != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = replaceActive, onClick = { replaceActive = true })

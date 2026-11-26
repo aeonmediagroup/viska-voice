@@ -8,6 +8,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** OkHttp WebSocket transport. Bearer token is sent as Authorization header on the upgrade. */
@@ -15,12 +16,19 @@ class DictationClient(
     private val client: OkHttpClient = defaultClient(),
 ) : Transport {
 
-    override fun open(url: String, token: String, listener: TransportListener): Connection {
+    private val pinnedClients = ConcurrentHashMap<String, OkHttpClient>()
+
+    /** Without a pin the plain client is used unchanged. */
+    private fun clientFor(pin: String): OkHttpClient =
+        if (pin.isEmpty()) client else pinnedClients.getOrPut(pin) { PinnedTls.client(client, pin) }
+
+    override fun open(url: String, token: String, pin: String, listener: TransportListener): Connection {
+        val http = clientFor(pin)
         val req = Request.Builder()
             .url(toHttpUrl(url))
             .apply { if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}") }
             .build()
-        val ws = client.newWebSocket(req, object : WebSocketListener() {
+        val ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = listener.onOpen()
             override fun onMessage(webSocket: WebSocket, text: String) = listener.onText(text)
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -31,7 +39,7 @@ class DictationClient(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val msg = when (response?.code) {
                     401 -> UiText.Res(R.string.invalid_token_401_capital)
-                    null -> UiText.Res(R.string.external_error, listOf(UiText.Raw(t.message ?: t.javaClass.simpleName)))
+                    null -> ConnectionErrors.describe(t, url, pin)
                     else -> UiText.Res(R.string.http_error, listOf(response.code))
                 }
                 listener.onFailure(msg)

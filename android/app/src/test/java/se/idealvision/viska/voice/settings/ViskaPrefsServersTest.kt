@@ -147,4 +147,60 @@ class ViskaPrefsServersTest {
         assertEquals(0, prefs.activeServerIndex)
         assertEquals("A", prefs.activeServer?.label)
     }
+
+    @Test fun serversSavedBeforeThePinFieldLoadWithEmptyPin() {
+        val old = """[{"label":"A","url":"https://a.example","token":"t"}]"""
+        assertEquals(listOf(ServerConfig("A", "https://a.example", "t", "")), ViskaPrefs.decodeServers(old))
+        val (values, store) = stored()
+        values["servers"] = old
+        values["servers_schema"] = 2
+        assertEquals("", ViskaPrefs(store).servers.single().pin)
+    }
+
+    @Test fun pinSurvivesSaveLoadAndAddressChange() {
+        val pin = "cert-sha256:" + "A".repeat(43)
+        val l = listOf(ServerConfig("A", "https://192.168.1.20:8766", "secret", pin))
+        assertEquals(l, ViskaPrefs.decodeServers(ViskaPrefs.encodeServers(l)))
+        // Address edit in the settings card: copy(url = …) keeps token and pin.
+        val moved = l[0].copy(url = "https://192.168.1.77:8766")
+        assertEquals("secret", moved.token)
+        assertEquals(pin, moved.pin)
+        assertFalse(moved.toString().contains("secret"))
+    }
+
+    @Test fun serverFallbackListsTheOtherServersInOrderAfterTheActiveOne() {
+        val (_, store) = stored()
+        val prefs = ViskaPrefs(store)
+        assertTrue(prefs.serverFallback)
+        prefs.saveServers(listOf(
+            ServerConfig("A", "https://a", "ta"), ServerConfig("B", "https://b", "tb"),
+            ServerConfig("NoToken", "https://n", ""), ServerConfig("C", "https://c", "tc"),
+            ServerConfig("NoUrl", "", "tx"),
+        ))
+        prefs.setActive(1)
+        val cfg = prefs.sessionConfig()
+        assertEquals("B", cfg.server?.label)
+        assertEquals(listOf("A", "C"), cfg.fallbackServers.map { it.label })
+        prefs.serverFallback = false
+        assertTrue(prefs.sessionConfig().fallbackServers.isEmpty())
+        assertEquals("B", prefs.sessionConfig().server?.label)
+        prefs.serverFallback = true
+        prefs.saveServers(listOf(ServerConfig("Only", "https://o", "to")))
+        assertTrue(prefs.sessionConfig().fallbackServers.isEmpty())
+    }
+
+    @Test fun recentSegmentSettingsHaveDefaultsAndTheLimitIsClamped() {
+        val (_, store) = stored()
+        val prefs = ViskaPrefs(store)
+        assertTrue(prefs.recentSegmentsEnabled)
+        assertEquals(5, prefs.recentSegmentsLimit)
+        prefs.recentSegmentsLimit = 0
+        assertEquals(1, prefs.recentSegmentsLimit)
+        prefs.recentSegmentsLimit = 500
+        assertEquals(50, prefs.recentSegmentsLimit)
+        prefs.recentSegmentsLimit = 12
+        assertEquals(12, prefs.recentSegmentsLimit)
+        prefs.recentSegmentsEnabled = false
+        assertFalse(prefs.recentSegmentsEnabled)
+    }
 }

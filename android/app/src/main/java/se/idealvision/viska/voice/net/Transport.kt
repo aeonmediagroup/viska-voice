@@ -22,7 +22,7 @@ interface Connection {
     fun abort()
 }
 
-/** Abstraction over the WebSocket so DictationSession is testable. Listener callbacks must NOT be invoked synchronously from within [open]. [url] is the full ws(s):// URL. */
+/** Abstraction over the WebSocket so DictationSession is testable. Listener callbacks must NOT be invoked synchronously from within [open]. [url] is the full ws(s):// URL. A non-empty [pin] (`cert-sha256:…`) pins the host's certificate; empty means normal certificate verification. */
 interface Transport {
-    fun open(url: String, token: String, listener: TransportListener): Connection
+    fun open(url: String, token: String, pin: String, listener: TransportListener): Connection
 }

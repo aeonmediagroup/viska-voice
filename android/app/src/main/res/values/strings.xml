@@ -251,4 +251,24 @@
     <string name="wizard_done_title">Ready</string>
     <string name="wizard_done_text">Tap the microphone in the Viska keyboard, or the Viska tile in Quick Settings, and start talking.</string>
     <string name="open_setup_wizard">Run the start guide again</string>
+    <string name="pin_mismatch">This host\'s certificate has changed. Scan its QR code again.</string>
+    <string name="lan_timeout">The host does not answer on the local network. Check that both devices are on the same network and that the host\'s firewall allows port 8766.</string>
+    <string name="lan_needs_pairing">Scan the host\'s QR code to connect over the local network.</string>
+    <string name="pair_local_network">Local network. The connection is encrypted, and the phone only accepts this host\'s own certificate.</string>
+    <string name="local_network_label">Local network</string>
+    <string name="server_local_network">Local network · certificate checked</string>
+    <string name="server_fallback_used">%1$s did not answer. %2$s was used instead.</string>
+    <string name="server_fallback_setting">Try the next server if the selected one does not answer</string>
+    <string name="server_fallback_desc">The servers are tried in the order of the list. The one you selected is always tried first.</string>
+    <string name="notices_joined">%1$s %2$s</string>
+    <string name="recent_segments_heading">Recent segments</string>
+    <string name="recent_segments_enabled">Keep recent segments</string>
+    <string name="recent_segments_desc">The latest dictations are kept encrypted on this phone, so you can insert or copy them again. They are never sent anywhere.</string>
+    <string name="recent_segments_limit">Number to keep: %1$d</string>
+    <string name="recent_segments_empty">No segments yet.</string>
+    <string name="recent_segments_clear">Clear all</string>
+    <string name="recent_segments_copy">Copy</string>
+    <string name="recent_segments_insert">Insert</string>
+    <string name="recent_segments_copied">Copied to the clipboard.</string>
+    <string name="recent_segments_back">Back</string>
 </resources>

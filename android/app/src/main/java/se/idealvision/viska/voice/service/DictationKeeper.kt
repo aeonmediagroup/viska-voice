@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import se.idealvision.viska.voice.session.CallGuard
+import se.idealvision.viska.voice.session.Delivery
+import se.idealvision.viska.voice.session.RecentSegments
 import se.idealvision.viska.voice.session.DictationRuntime
 import se.idealvision.viska.voice.session.DictationSession
 import se.idealvision.viska.voice.session.SessionState
@@ -92,7 +94,14 @@ class DictationKeeper(
             }
             is SessionState.Done -> {
                 releaseAll()
-                runtime.coordinator.deliver(s.result)
+                val delivery = runtime.coordinator.deliver(s.result)
+                // Both when the text went into the field and when it went to the clipboard.
+                if (delivery != Delivery.EMPTY) {
+                    runtime.recentSegments.record(
+                        s.result.text,
+                        controller.session.resultServer?.displayName ?: RecentSegments.SOURCE_PHONE,
+                    )
+                }
                 controller.session.reset()
                 controller.end()
                 finish()

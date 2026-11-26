@@ -12,6 +12,11 @@ class PairingLinkTest {
         assertEquals("pc", l.defaultLabel)
     }
 
+    @Test fun ipAddressLabelIsTheWholeAddress() {
+        val l = PairingLink.parse("viska-voice://pair?url=https://192.168.1.20:8766&token=abc123")!!
+        assertEquals("192.168.1.20", l.defaultLabel)
+    }
+
     @Test fun urlEncodedValues() {
         val l = PairingLink.parse("  viska-voice://pair?url=https%3A%2F%2Fpc.tail1.ts.net%3A8443%2F&token=a%2Bb%2Fc%3D%3D+d  ")!!
         assertEquals("https://pc.tail1.ts.net:8443", l.url)
@@ -56,5 +61,40 @@ class PairingLinkTest {
         assertEquals(old + ServerConfig("Ny", link.url, "paired"), added.first)
         assertEquals(2, added.second)
         assertEquals(0, PairingLink.apply(emptyList(), -1, link, "", true).second)
+    }
+
+    private val pin = "cert-sha256:" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { it.toByte() })
+    private fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+
+    @Test fun linkWithoutPinHasEmptyPin() {
+        assertEquals("", PairingLink.parse("viska-voice://pair?url=https://pc.ts.net&token=t")!!.pin)
+    }
+
+    @Test fun validPinIsParsedAndApplied() {
+        val l = PairingLink.parse("viska-voice://pair?url=${enc("https://192.168.1.20:8766")}&token=t&pin=${enc(pin)}")!!
+        assertEquals("https://192.168.1.20:8766", l.url)
+        assertEquals(pin, l.pin)
+        assertFalse(l.toString().contains("token=t,"))
+        val (servers, index) = PairingLink.apply(emptyList(), -1, l, "Hem", false)
+        assertEquals(ServerConfig("Hem", l.url, "t", pin), servers[index])
+    }
+
+    @Test fun invalidPinMakesTheWholeLinkInvalid() {
+        val base = "viska-voice://pair?url=https://192.168.1.20:8766&token=t&pin="
+        val digest = pin.removePrefix("cert-sha256:")
+        assertNull(PairingLink.parse(base + enc("cert-sha256:" + digest.dropLast(1)))) // too short
+        assertNull(PairingLink.parse(base + enc("cert-sha256:" + digest + "A"))) // too long
+        assertNull(PairingLink.parse(base + enc("sha256:$digest"))) // wrong prefix
+        assertNull(PairingLink.parse(base + enc("CERT-SHA256:$digest"))) // prefix is case sensitive
+        assertNull(PairingLink.parse(base + enc("cert-sha256:" + digest.dropLast(1) + "+"))) // wrong alphabet
+        assertNull(PairingLink.parse(base + enc("cert-sha256:" + digest.dropLast(1) + "="))) // padding char
+        assertNull(PairingLink.parse(base + enc("cert-sha256:" + digest.dropLast(1) + "B"))) // non-canonical last char
+        assertNull(PairingLink.parse(base + enc(digest))) // no prefix
+        assertNull(PairingLink.parse(base)) // present but empty
+    }
+
+    @Test fun pinWithHttpUrlIsNotALink() {
+        assertNull(PairingLink.parse("viska-voice://pair?url=${enc("http://192.168.1.20:8766")}&token=t&pin=${enc(pin)}"))
+        assertNull(PairingLink.parse("viska-voice://pair?url=${enc("ws://192.168.1.20:8766")}&token=t&pin=${enc(pin)}"))
     }
 }

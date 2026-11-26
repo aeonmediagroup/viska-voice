@@ -54,6 +54,7 @@ import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.settings.SettingsActivity
 import se.idealvision.viska.voice.text.TextInsertion
 import se.idealvision.viska.voice.ui.DictationPanel
+import se.idealvision.viska.voice.ui.copySegment
 import se.idealvision.viska.voice.ui.ViskaTheme
 
 /**
@@ -127,7 +128,10 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
                 ViskaTheme {
                     val noPerm by needsPermission.collectAsState()
                     if (noPerm) PermissionPanel(onOpen = ::openPermissionSettings, onCancel = ::switchBack)
-                    else DictationPanel(controller, onCancel = ::cancelAndSwitchBack, hostActive = runtime.hostMemory.active)
+                    else DictationPanel(
+                        controller, onCancel = ::cancelAndSwitchBack, hostActive = runtime.hostMemory.active,
+                        recent = runtime.recentSegments.segments, onInsertRecent = ::insertRecent,
+                    )
                 }
             }
         }
@@ -201,6 +205,18 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         }
         r.notice?.let { parts.add(0, it.resolve(this)) }
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    }
+
+    /** Inserts an earlier segment at the cursor instead of a new dictation, then hands the keyboard back. */
+    private fun insertRecent(text: String) {
+        controller.cancel()
+        val ic = currentInputConnection
+        if (ic == null) { copySegment(this, text); switchBack(); return }
+        val toInsert = TextInsertion.prepare(text, ic.getTextBeforeCursor(4, 0))
+        if (toInsert.isNotEmpty()) {
+            ic.beginBatchEdit(); ic.commitText(toInsert, 1); ic.endBatchEdit()
+        }
+        switchBack()
     }
 
     private fun cancelAndSwitchBack() {

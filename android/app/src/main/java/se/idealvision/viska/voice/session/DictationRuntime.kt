@@ -24,6 +24,8 @@ class DictationRuntime private constructor(app: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val controller = DictationController(app, scope)
     val coordinator = DictationCoordinator(controller.session.state, ClipboardFallback(app))
+    /** The latest finished dictations (encrypted on disk); shared by settings, the panel and the service. */
+    val recentSegments = RecentSegments.create(app, controller.prefs)
     /** Which host path worked in this process (a/b/c); reset by a process restart, e.g. after an update. */
     val hostMemory = HostMemory()
     /** Carries the foreground service's startForeground result back to the host selector. */

@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Local network without Tailscale.** Pair with a Viska host on your own network by scanning
+  its local-network QR code. The connection is encrypted, and the phone accepts only that
+  host's own certificate (the pin in the pairing link); a changed certificate is refused with
+  "This host's certificate has changed. Scan its QR code again." Servers without a pin work as
+  before.
+- **Fallback between servers.** With more than one server, the next one in the list is tried
+  when the selected server does not answer (also mid-recording; the whole utterance is sent
+  again). The selected server is always tried first, and the result says which server was used.
+  It can be switched off in Settings.
+- **Recent segments**, as in Viska on the computer: the latest dictations are kept encrypted on
+  the phone (1–50, default 5, or off) and can be inserted at the cursor from the keyboard or
+  copied from Settings.
+
+### Fixed
+
+- Pairing a new address no longer replaces the selected server by default; it is added next to
+  the others. Re-pairing the same address still replaces it.
+- A server added from an IP-address link is named after the whole address, not "192".
+
 ## [0.8.2] - 2026-11-17
 
 ### Fixed
