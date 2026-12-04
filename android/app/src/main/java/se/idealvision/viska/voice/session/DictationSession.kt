@@ -132,7 +132,7 @@ class DictationSession(
     // Server chain: the selected server first, then cfg.fallbackServers. A server is tried once per utterance.
     private var chain: List<ServerConfig> = emptyList()
     private var chainIndex = 0
-    /** No further server to switch to (all tried, or the error concerns the audio itself). */
+    /** All servers were tried; the automatic resend must not start another round. */
     private var chainDone = false
     private val authFailedIndexes = HashSet<Int>()
     private var resultServerValue: ServerConfig? = null
@@ -153,6 +153,7 @@ class DictationSession(
     private var detector = SilenceDetector(0)
     private var maxBytes = DictationLimits.maxBytes(DictationLimits.HOST_LIMIT_SECONDS)
     private var timeoutJob: Job? = null
+    private var startAckJob: Job? = null
     private var pumpJob: Job? = null
     private var lastQueued = Long.MAX_VALUE
     private var stalledSince = 0L
@@ -293,7 +294,7 @@ class DictationSession(
         // Start over from the selected server with the whole chain.
         resetChainLocked(cfg); authenticationFailed = false
         _state.value = SessionState.Transcribing
-        if (cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } != true) finalErrorLocked() else connectLocked()
+        if (invalidConfig(cfg) != null) finalErrorLocked() else connectLocked()
     }
 
     /** Fatal local failure (e.g. microphone error): stop and show [message] without retry. */
@@ -381,6 +382,7 @@ class DictationSession(
     private fun teardownLocked(graceful: Boolean = false) {
         gen++
         timeoutJob?.cancel(); timeoutJob = null
+        startAckJob?.cancel(); startAckJob = null
         pumpJob?.cancel(); pumpJob = null
         conn?.let { if (graceful) it.close() else it.abort() }
         conn = null
@@ -400,6 +402,10 @@ class DictationSession(
         _conn.value = ConnState.Connecting(server)
         val url = Protocol.dictateUrl(server.url)
         if (url == null) { failAttemptLocked(UiText.Res(R.string.invalid_host_address, listOf(server.label))); return }
+        if (server.token.isBlank()) {
+            failAttemptLocked(UiText.Res(R.string.server_missing_token), auth = true)
+            return
+        }
         val listener = object : TransportListener {
             override fun onOpen() = synchronized(lock) { if (myGen == gen) onOpenLocked() }
             override fun onText(text: String) = synchronized(lock) { if (myGen == gen) onTextLocked(text) }
@@ -429,8 +435,22 @@ class DictationSession(
         val c = conn ?: return
         _conn.value = ConnState.Connected(chain[chainIndex])
         // A fallback server's features are unknown: plain PCM16, no progressive mode.
-        c.sendText(Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt,
-            progressive = cfg.progressive && chainIndex == 0, codec = wireCodecLocked()))
+        val start = Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt,
+            progressive = cfg.progressive && chainIndex == 0, codec = wireCodecLocked())
+        if (!c.sendText(start)) {
+            failAttemptLocked(UiText.Res(R.string.cannot_send_audio))
+            return
+        }
+        // Continue streaming while waiting for ready. Keep this deadline even if Stop queues end first.
+        if (hasNextServerLocked()) {
+            val myGen = gen
+            startAckJob = scope.launch {
+                delay(connectTimeoutMs)
+                synchronized(lock) {
+                    if (myGen == gen && startAckJob != null) failAttemptLocked(UiText.Res(R.string.result_timeout))
+                }
+            }
+        }
         pumpLocked()
     }
 
@@ -457,9 +477,10 @@ class DictationSession(
                     pumpJob = scope.launch {
                         delay(minOf(100L, queuePollMs))
                         synchronized(lock) {
+                            if (myGen != gen || !open) return@launch
                             // Clear first: another poll must be scheduled while the socket is still backed up.
                             pumpJob = null
-                            if (myGen == gen && open) pumpLocked()
+                            pumpLocked()
                         }
                     }
                 }
@@ -499,7 +520,7 @@ class DictationSession(
     private fun onTextLocked(text: String) {
         if (!isActive()) return
         when (val m = Protocol.decode(text)) {
-            is ServerMessage.Result -> finishLocked(m.result)
+            is ServerMessage.Result -> finishOrSwitchLocked(m.result)
             is ServerMessage.Partial -> if (m.seq > lastPartialSeq) {
                 lastPartialSeq = m.seq
                 _partialText.value = m.text
@@ -507,8 +528,9 @@ class DictationSession(
             is ServerMessage.Error -> {
                 _partialText.value = ""
                 when (m.code) {
-                "empty_audio" -> finishLocked(DictationResult("", "", false, null, 0, null))
+                "empty_audio" -> finishOrSwitchLocked(DictationResult("", "", false, null, 0, null))
                 "too_long" -> {
+                    if (switchToNextServerLocked()) return
                     val limit = m.maxAudioSeconds ?: hostLimitSeconds
                     if (!tooLongRetried && limit != null && limit > 0.5) {
                         tooLongRetried = true
@@ -558,17 +580,18 @@ class DictationSession(
                 }
                 else -> {
                     val auth = m.code in setOf("unauthorized", "invalid_token", "authentication_failed", "auth_failed")
-                    // bad_request concerns the audio itself: another server would not help.
                     failAttemptLocked(UiText.Res(R.string.server_error, listOf(UiText.Raw(m.code), UiText.Raw(m.message))),
-                        auth = auth, switchServer = m.code != "bad_request")
+                        auth = auth)
                 }
                 }
             }
             is ServerMessage.Ready -> {
+                startAckJob?.cancel(); startAckJob = null
                 _progressiveGranted.value = m.progressive
                 if (_state.value == SessionState.Recording) {
                     m.maxAudioSeconds?.let { if (it > 0.5) setHostLimitLocked(it) }
                     if (bytes >= maxBytes) {
+                        if (bytes > maxBytes && switchToNextServerLocked()) return
                         if (wireCodecLocked() == "opus") {
                             // The already encoded stream must remain complete.
                             stopLocked()
@@ -581,6 +604,11 @@ class DictationSession(
             }
             else -> Unit // unknown
         }
+    }
+
+    private fun finishOrSwitchLocked(result: DictationResult) {
+        if (result.text.isBlank() && (!ended || bytes > 0) && switchToNextServerLocked()) return
+        finishLocked(result)
     }
 
     private fun finishLocked(r: DictationResult) {
@@ -610,13 +638,15 @@ class DictationSession(
     private fun wireCodecLocked() = if (chainIndex > 0) "pcm16" else codec
     private fun wireChunksLocked(): List<ByteArray> = if (chainIndex > 0) pcmChunks else chunks
 
+    private fun hasNextServerLocked() = !chainDone && chainIndex + 1 < chain.size && cfg.engineMode == "server"
+
     /**
      * The current server failed: go on with the next one in the chain from the start of the utterance
      * (also while still recording; the audio keeps streaming to it). False when there is none left.
      */
     private fun switchToNextServerLocked(auth: Boolean = false): Boolean {
         if (auth) authFailedIndexes.add(chainIndex)
-        if (chainDone || chainIndex + 1 >= chain.size || cfg.engineMode != "server") return false
+        if (!hasNextServerLocked()) return false
         chainIndex++
         // Limits learned from the previous server do not apply to the next one.
         hostLimitSeconds = null; tooLongRetried = false
@@ -626,11 +656,11 @@ class DictationSession(
         return true
     }
 
-    private fun failAttemptLocked(reason: UiText, auth: Boolean = false, switchServer: Boolean = true) {
+    private fun failAttemptLocked(reason: UiText, auth: Boolean = false) {
         lastError = reason
         val isAuth = auth || (reason is UiText.Res && reason.id == R.string.invalid_token_401_capital)
+        if (switchToNextServerLocked(isAuth)) return
         teardownLocked()
-        if (switchServer) { if (switchToNextServerLocked(isAuth)) return } else if (isAuth) authFailedIndexes.add(chainIndex)
         chainDone = true
         // A bad token is only final when every server in the chain rejected it.
         if (chain.isNotEmpty() && authFailedIndexes.size >= chain.size) authenticationFailed = true
@@ -670,7 +700,7 @@ class DictationSession(
         _state.value = SessionState.Error(
             if (authenticationFailed) lastError ?: UiText.Res(R.string.invalid_token_401_capital)
                 else UiText.Res(R.string.cannot_reach_server, listOf(lastError ?: UiText.Res(R.string.unknown_error))),
-            !authenticationFailed && cfg.server?.let { it.url.isNotBlank() && it.token.isNotBlank() } == true,
+            !authenticationFailed && invalidConfig(cfg) == null,
         )
         offerFallbackLocked()
     }
@@ -778,7 +808,9 @@ class DictationSession(
     companion object {
         fun invalidConfig(config: SessionConfig): UiText? = when {
             config.engineMode == "device" -> null
-            config.server == null || config.server.url.isBlank() ->
+            config.server == null -> UiText.Res(R.string.no_server_selected)
+            config.fallbackServers.any { it.url.isNotBlank() && it.token.isNotBlank() } -> null
+            config.server.url.isBlank() ->
                 UiText.Res(R.string.no_server_selected)
             config.server.token.isBlank() ->
                 UiText.Res(R.string.server_missing_token)

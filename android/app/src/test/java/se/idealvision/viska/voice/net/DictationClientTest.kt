@@ -1,6 +1,12 @@
 package se.idealvision.viska.voice.net
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import se.idealvision.viska.voice.R
+import se.idealvision.viska.voice.session.DictationSession
+import se.idealvision.viska.voice.session.SessionConfig
+import se.idealvision.viska.voice.session.SessionState
 import se.idealvision.viska.voice.ui.UiText
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -62,6 +68,50 @@ class DictationClientTest {
         DictationClient().open("ws://${server.hostName}:${server.port}/v1/dictate", "bad", "", rec)
         val ev = rec.events.poll(5, TimeUnit.SECONDS)!!
         assertEquals(UiText.Res(R.string.invalid_token_401_capital), ev)
+    }
+
+    @Test fun rejectedUpgradesReplayAudioWithTheBackupServersCredentials() = runBlocking {
+        MockWebServer().use { backup ->
+            backup.start()
+            val primaryConfig = ServerConfig("A", server.url("/").toString(), "primary-token")
+            val backupConfig = ServerConfig("B", backup.url("/").toString(), "backup-token")
+            val audio = ByteArray(3200) { it.toByte() }
+            val session = DictationSession(DictationClient(), this, autoRecover = false)
+            try {
+                for (code in listOf(401, 403, 503)) {
+                    server.enqueue(MockResponse().setResponseCode(code))
+                    val receivedAudio = LinkedBlockingQueue<ByteArray>()
+                    backup.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                            receivedAudio.add(bytes.toByteArray())
+                        }
+
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            if (text.contains(""""type":"start"""")) webSocket.send("""{"type":"ready"}""")
+                            if (text.contains(""""type":"end"""")) {
+                                webSocket.send("""{"type":"result","text":"Hej."}""")
+                                webSocket.close(1000, null)
+                            }
+                        }
+                    }))
+                    session.start(SessionConfig(primaryConfig, fallbackServers = listOf(backupConfig)))
+                    session.onAudio(audio)
+                    session.stop()
+
+                    val done = withTimeout(5_000) { session.state.first { it is SessionState.Done } } as SessionState.Done
+                    assertEquals("HTTP $code", "Hej.", done.result.text)
+                    assertEquals(backupConfig, session.resultServer)
+                    assertArrayEquals(audio, receivedAudio.poll())
+                    val primaryRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
+                    val backupRequest = backup.takeRequest(5, TimeUnit.SECONDS)!!
+                    assertEquals("Bearer primary-token", primaryRequest.getHeader("Authorization"))
+                    assertEquals("Bearer backup-token", backupRequest.getHeader("Authorization"))
+                    assertEquals("/v1/dictate", backupRequest.path)
+                }
+            } finally {
+                session.cancel()
+            }
+        }
     }
 
     @Test fun healthParse() {
