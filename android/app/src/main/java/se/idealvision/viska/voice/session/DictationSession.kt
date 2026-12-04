@@ -606,8 +606,9 @@ class DictationSession(
         }
     }
 
+    /** An empty transcript is only a server failure when the phone heard speech; silence is a normal empty result. */
     private fun finishOrSwitchLocked(result: DictationResult) {
-        if (result.text.isBlank() && (!ended || bytes > 0) && switchToNextServerLocked()) return
+        if (result.text.isBlank() && bytes > 0 && detector.speechDetected && switchToNextServerLocked()) return
         finishLocked(result)
     }
 

@@ -48,6 +48,20 @@ class DictationSessionTest {
             autoRecover = recover, autoRetryDelayMs = 0)
     private fun frame(n: Int = 3200) = ByteArray(n) { 1 }
 
+    /** Three quiet calibration frames, then a loud one, so the silence detector registers speech. */
+    private fun speech(): List<ByteArray> = List(3) { frame() } + listOf(ByteArray(3200) { if (it % 2 == 1) 0x40 else 0 })
+
+    @Test fun emptyResultForSilenceDoesNotSwitchServer() {
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, autoRecover = false)
+        s.start(chainCfg)
+        transport.conns.single().listener.onOpen()
+        repeat(5) { s.onAudio(frame()) }
+        s.stop()
+        transport.conns.single().listener.onText("""{"type":"result","raw":"","text":""}""")
+        assertEquals(1, transport.conns.size)
+    }
+
     @After fun tearDown() = scope.cancel()
 
     private val okResult = """{"type":"result","raw":"hej","text":"Hej.","proofread_applied":true,"warning":null,"audio_ms":300,"timings":{"asr_ms":1,"proof_ms":2,"total_ms":3}}"""
@@ -654,13 +668,13 @@ class DictationSessionTest {
             s.start(chainCfg)
             val first = transport.conns.single()
             first.listener.onOpen()
-            val audio = frame()
-            s.onAudio(audio)
+            val audio = speech()
+            for (chunk in audio) s.onAudio(chunk)
             s.stop()
             first.listener.onText(response)
             val second = transport.conns[1]
             second.listener.onOpen()
-            assertArrayEquals(audio, second.binaries.single())
+            assertArrayEquals(audio.reduce { a, b -> a + b }, second.binaries.reduce { a, b -> a + b })
             second.listener.onText(okResult)
             assertEquals(srvB, s.resultServer)
         }
