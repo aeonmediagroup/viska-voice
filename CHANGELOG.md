@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.1] - 2026-12-08
+
+### Fixed
+
+- **Fallback to the next server is more dependable.** The next server in the list now also
+  takes over when the selected server accepts the connection but never answers "ready", when
+  the start message cannot be sent, when it refuses the request as bad, when the recording is
+  longer than it allows, and when it returns an empty transcript although the phone heard
+  speech. Silence still gives an empty result without switching. A server without
+  a token is skipped instead of stopping the dictation, and a missing token on the selected
+  server is no longer an error when a fallback server is configured.
+
 ## [0.9.0] - 2026-11-26
 
 ### Added
