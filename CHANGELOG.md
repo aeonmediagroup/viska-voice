@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.2] - 2026-12-12
+
+### Changed
+
+- Viska Voice has a new orange icon and matching light and dark themes. Look for the five voice bars in Quick Settings and recording notifications.
+
 ## [0.9.1] - 2026-12-08
 
 ### Fixed

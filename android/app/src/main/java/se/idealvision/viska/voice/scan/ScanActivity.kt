@@ -246,7 +246,7 @@ private class FrameOverlay(context: Context) : View(context) {
     private val dim = Paint().apply { color = 0x88000000.toInt() }
     private val clear = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF3DD9A4.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f * resources.displayMetrics.density
+        color = 0xFFFA4B16.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f * resources.displayMetrics.density
     }
 
     init { setLayerType(LAYER_TYPE_HARDWARE, null) }

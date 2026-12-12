@@ -260,9 +260,9 @@ private fun RecordingContent(level: Float, audioMs: Long, remainingSeconds: Int?
             shape = CircleShape,
             // The default horizontal padding squeezes the square in the smaller button.
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ViskaSignal),
         ) {
-            Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.onPrimary))
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(4.dp)).background(ViskaOnSignal))
         }
     }
 }
@@ -272,7 +272,7 @@ fun LevelMeter(level: Float, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
         Box(
             Modifier.fillMaxWidth(level.coerceIn(0f, 1f)).fillMaxSize()
-                .background(MaterialTheme.colorScheme.primary)
+                .background(ViskaSignal)
         )
     }
 }
