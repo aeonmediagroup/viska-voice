@@ -214,7 +214,15 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         if (ic == null) { copySegment(this, text); switchBack(); return }
         val toInsert = TextInsertion.prepare(text, ic.getTextBeforeCursor(4, 0))
         if (toInsert.isNotEmpty()) {
-            ic.beginBatchEdit(); ic.commitText(toInsert, 1); ic.endBatchEdit()
+            var inserted = false
+            ic.beginBatchEdit()
+            try {
+                inserted = ic.commitText(toInsert, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+            // Same feedback as a dictation that could not be inserted: the text goes to the clipboard.
+            if (!inserted) runtime.copyForPaste(text)
         }
         switchBack()
     }

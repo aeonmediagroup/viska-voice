@@ -23,7 +23,8 @@ import se.idealvision.viska.voice.service.ServiceHandshake
 class DictationRuntime private constructor(app: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val controller = DictationController(app, scope)
-    val coordinator = DictationCoordinator(controller.session.state, ClipboardFallback(app))
+    private val clipboardFallback = ClipboardFallback(app)
+    val coordinator = DictationCoordinator(controller.session.state, clipboardFallback)
     /** The latest finished dictations (encrypted on disk); shared by settings, the panel and the service. */
     val recentSegments = RecentSegments.create(app, controller.prefs)
     /** Which host path worked in this process (a/b/c); reset by a process restart, e.g. after an update. */
@@ -31,6 +32,12 @@ class DictationRuntime private constructor(app: Context) {
     /** Carries the foreground service's startForeground result back to the host selector. */
     val handshake = ServiceHandshake(scope)
     val diagnostics = AppDiagnostics.get(app)
+
+    /** Puts [text] on the clipboard and tells the user, exactly as a dictation that could not be inserted. */
+    fun copyForPaste(text: String) {
+        clipboardFallback.copyToClipboard(text)
+        clipboardFallback.notifyCopied()
+    }
 
     private class ClipboardFallback(private val app: Context) : FallbackOutput {
         override fun copyToClipboard(text: String) {
