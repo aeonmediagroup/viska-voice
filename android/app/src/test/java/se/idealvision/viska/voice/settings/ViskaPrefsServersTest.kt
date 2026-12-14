@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import java.lang.reflect.Proxy
 import org.junit.Test
 import se.idealvision.viska.voice.net.ServerConfig
+import se.idealvision.viska.voice.session.SessionConfig
 
 class ViskaPrefsServersTest {
     @Test fun deviceAndProgressiveDefaultsWithFakeSecretStore() {
@@ -27,7 +28,7 @@ class ViskaPrefsServersTest {
         assertEquals("kb-whisper-small-ggml-q5", prefs.localModelFor("sv"))
         assertEquals("whisper-small-ggml-q5", prefs.localModelFor("en"))
         assertEquals("whisper-small-ggml-q5", prefs.localModelFor("fr"))
-        assertEquals("deepseek-v4.1-flash:1017", prefs.cloudProofreadModel)
+        assertEquals("kimi-k3", prefs.cloudProofreadModel)
         prefs.setOllamaKey("test-only")
         assertTrue(prefs.hasOllamaKey)
         assertEquals("test-only", prefs.sessionConfig().ollamaKey)
@@ -38,6 +39,31 @@ class ViskaPrefsServersTest {
         assertTrue(prefs.sessionConfig().progressive)
         prefs.engineMode = "device"
         assertEquals("device", prefs.engineMode)
+    }
+
+    @Test fun sessionConfigDefaultModelIsTheSharedDefault() {
+        assertEquals(ViskaPrefs.DEFAULT_CLOUD_PROOFREAD_MODEL, SessionConfig(server = null).cloudProofreadModel)
+    }
+
+    @Test fun oldProofreadDefaultsMigrateToKimi() {
+        for (old in listOf("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash")) {
+            val (values, store) = stored()
+            values["cloud_proofread_model"] = old
+            val prefs = ViskaPrefs(store)
+            assertEquals("kimi-k3", prefs.cloudProofreadModel)
+            assertEquals("kimi-k3", values["cloud_proofread_model"])
+            assertEquals("kimi-k3", prefs.sessionConfig().cloudProofreadModel)
+        }
+    }
+
+    @Test fun ownProofreadModelIsLeftAlone() {
+        for (own in listOf("gpt-oss:120b", "deepseek-v4.1-flash:2000", "deepseek-v4.1-flash-x", "kimi-k3")) {
+            val (values, store) = stored()
+            values["cloud_proofread_model"] = own
+            val prefs = ViskaPrefs(store)
+            assertEquals(own, prefs.cloudProofreadModel)
+            assertEquals(own, values["cloud_proofread_model"])
+        }
     }
 
     @Test fun publicBuildHasNoDefaultServers() {

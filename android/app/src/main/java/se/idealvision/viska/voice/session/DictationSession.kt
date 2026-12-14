@@ -23,6 +23,7 @@ import se.idealvision.viska.voice.net.Connection
 import se.idealvision.viska.voice.net.DictationResult
 import se.idealvision.viska.voice.net.ProofreadMode
 import se.idealvision.viska.voice.net.Protocol
+import se.idealvision.viska.voice.settings.ViskaPrefs
 import se.idealvision.viska.voice.net.ServerConfig
 import se.idealvision.viska.voice.net.ServerMessage
 import se.idealvision.viska.voice.net.Transport
@@ -46,7 +47,7 @@ data class SessionConfig(
     val localProgressive: Boolean = true,
     val deviceFallbackAuto: Boolean = false,
     val cloudProofread: Boolean = true,
-    val cloudProofreadModel: String = "deepseek-v4.1-flash:1017",
+    val cloudProofreadModel: String = ViskaPrefs.DEFAULT_CLOUD_PROOFREAD_MODEL,
     val ollamaKey: String? = null,
     /**
      * Servers to try, in this order, when [server] fails (see [DictationSession]). They get the whole

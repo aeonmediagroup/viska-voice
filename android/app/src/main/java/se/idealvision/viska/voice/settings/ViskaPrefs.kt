@@ -163,7 +163,12 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = sp.getBoolean("cloud_proofread", true)
         set(value) = sp.edit().putBoolean("cloud_proofread", value).apply()
     var cloudProofreadModel: String
-        get() = sp.getString("cloud_proofread_model", "deepseek-v4.1-flash:1017") ?: "deepseek-v4.1-flash:1017"
+        get() = migrateCloudProofreadModel(sp.getString("cloud_proofread_model", null)).also { migrated ->
+            // Persist the migration once, so the old default is gone from storage.
+            if (sp.getString("cloud_proofread_model", null) in LEGACY_CLOUD_PROOFREAD_MODELS) {
+                sp.edit().putString("cloud_proofread_model", migrated).apply()
+            }
+        }
         set(value) = sp.edit().putString("cloud_proofread_model", value).apply()
     val hasOllamaKey: Boolean get() = !secrets?.get().isNullOrBlank()
     fun setOllamaKey(value: String) { requireNotNull(secrets).set(value) }
@@ -245,6 +250,16 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
     )
 
     companion object {
+        /** Default Ollama Cloud model for proofreading on the phone (the one place it is defined). */
+        const val DEFAULT_CLOUD_PROOFREAD_MODEL = "kimi-k3"
+
+        /** Earlier defaults; a saved value that is exactly one of these is moved to the new default. */
+        val LEGACY_CLOUD_PROOFREAD_MODELS = setOf("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash")
+
+        /** Null or an earlier default becomes [DEFAULT_CLOUD_PROOFREAD_MODEL]; the user's own choice is kept. */
+        fun migrateCloudProofreadModel(saved: String?): String =
+            if (saved == null || saved in LEGACY_CLOUD_PROOFREAD_MODELS) DEFAULT_CLOUD_PROOFREAD_MODEL else saved
+
         private const val K_SERVERS = "servers"
         private const val K_TOKEN = "token"
         private const val K_ACTIVE = "active_server"
