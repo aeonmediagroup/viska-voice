@@ -22,6 +22,8 @@ class AboutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        // Full MIT text for the bundled whisper.cpp and ggml (assets/licenses/whisper.cpp.txt).
+        val whisperLicense = LegalText.readLicense(this, LegalText.WHISPER_LICENSE_ASSET)
         setContent {
             ViskaTheme {
                 Scaffold { pad ->
@@ -37,6 +39,10 @@ class AboutActivity : ComponentActivity() {
                         Text(stringResource(R.string.license_summary))
                         Text(stringResource(R.string.third_party), style = MaterialTheme.typography.titleMedium)
                         LegalText.THIRD_PARTY.forEach { Text(stringResource(R.string.third_party_item, stringResource(it))) }
+                        if (whisperLicense.isNotBlank()) {
+                            Text(stringResource(R.string.third_party_whisper), style = MaterialTheme.typography.titleSmall)
+                            Text(whisperLicense, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
