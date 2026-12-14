@@ -1,0 +1,64 @@
+# CI for Viska Voice. Debug builds only; release signing happens offline and
+# never in Actions (no secrets, no keystore here).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android (debug unit tests and lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          # The pinned NDK and CMake versions come from app/build.gradle.kts.
+          packages: "platform-tools platforms;android-35 build-tools;34.0.0 ndk;27.1.12297006 cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests and lint (debug)
+        run: ./gradlew --console=plain --max-workers=3 testDebugUnitTest lintDebug
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          retention-days: 7
+
+  server:
+    name: Server (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/pyproject.toml
+      - name: Install
+        run: python -m pip install ".[dev]"
+      - name: Test
+        run: python -m pytest -q -p no:cacheprovider
