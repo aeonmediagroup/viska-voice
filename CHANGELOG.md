@@ -1,5 +1,37 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The privacy text (Settings, About / Licenses, README) now states what really happens: audio goes
+  only to Viska servers you added, the next server is tried when automatic fallback is on, and
+  with your own Ollama Cloud key for proofreading on the phone only the text is sent.
+- README: two quick starts, "On the phone only" and "With your own GPU host". The checksum
+  example no longer names a version.
+- Phone proofreading with Ollama Cloud now defaults to `kimi-k3`. A saved value that is exactly the
+  old default (`deepseek-v4.1-flash:1017` or `deepseek-v4.1-flash`) is moved to it; your own
+  choice is left alone.
+- `PROTOCOL.md` now points to the canonical host protocol (`docs/HOST_PROTOCOL.md` in the Viska
+  repository) and lists the protocol extensions Voice uses.
+
+### Fixed
+
+- Inserting an earlier segment from the keyboard checks that the text was accepted. If it was not,
+  the segment is copied to the clipboard with the same notice as a dictation that could not be
+  inserted, and the edit batch is always closed.
+
+### Added
+
+- The full MIT license text of whisper.cpp and ggml is bundled in the app
+  (`assets/licenses/whisper.cpp.txt`), shown under About / Licenses and added to `NOTICE.md`.
+
+### Removed
+
+- The old standalone server `server/` (viska-remote). It is replaced by Viska Server
+  (`github.com/aeonmediagroup/viska-server`); the code stays in the git history. If you have
+  viska-remote installed, migrate with Viska Server's installer.
+
 ## [0.9.2] - 2026-12-12
 
 ### Changed

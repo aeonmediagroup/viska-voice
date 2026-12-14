@@ -5,44 +5,75 @@ encrypted connection to your own GPU host, either Viska Desktop in host mode or 
 Ubuntu machine, where it is transcribed (and optionally proofread) and typed into whatever field
 you are in.
 
-## Requirements
+## Quick start
+
+There are two ways to use Viska Voice. They can be combined: the phone can transcribe by itself
+and still use your host when it is reachable.
+
+Both need Android 9 or later and a keyboard with a voice key, for example FUTO Keyboard (see
+"FUTO Keyboard setup" below).
+
+### On the phone only
+
+No server is needed. The phone transcribes with a speech model that runs on the phone itself.
+
+1. Download `viska-voice-<version>.apk` from getviska.app and check it against the published
+   SHA-256 checksum (see "Verify the download"). The signing certificate fingerprint is listed
+   there too.
+2. Open the file on the phone and allow installing from that source when asked.
+3. Open Viska Voice, allow the microphone, and enable it as an input method.
+4. In the app, download a speech model. Nothing leaves the phone while it transcribes.
+
+Optional: turn on proofreading with your own Ollama Cloud key (Settings). Then the text, never the
+audio, is sent to Ollama Cloud.
+
+### With your own GPU host
+
+Audio is sent to a machine of yours, where a larger model transcribes it (and optionally proofreads
+it) and the text is typed into the field you are in.
+
+Requirements:
 
 - A Viska host: Viska Desktop 0.7 or later with host mode turned on, or Viska Server 0.2 or later
   (getviska.app/server), on a machine with a good GPU (any machine works, but a GPU is much
   faster).
 - A way to reach the host over HTTPS: Tailscale on both the phone and the host, or a host with its
   own HTTPS address (Viska Server can set one up with Let's Encrypt).
-- Android 9 or later.
-- A keyboard with a voice key, for example FUTO Keyboard.
 
-## Privacy
+Install and pair:
 
-- Audio goes only to the server you selected, your own host, over Tailscale or HTTPS.
-- No cloud service, no telemetry, no analytics, no accounts.
-- Each server's token is stored locally on the phone, in the app's private storage.
-
-The app is in English and Swedish and follows the phone's language. It has a privacy note in Settings and an "About / Licenses" screen.
-
-## Install and pair
-
-1. Download `viska-voice-<version>.apk` from getviska.app and check it against the published
-   SHA-256 checksum. The signing certificate fingerprint is listed below.
-2. Open the file on the phone and allow installing from that source when asked.
-3. Open Viska Voice, allow the microphone, and enable it as an input method.
-4. In Viska Desktop, turn on host mode and show the pairing QR code. On Viska Server, run
+1. Install the app as in steps 1 to 3 above.
+2. In Viska Desktop, turn on host mode and show the pairing QR code. On Viska Server, run
    `sudo viska-server pair`.
-5. In Viska Voice, tap "Scan QR code" (or copy the pairing link and tap "Paste link").
+3. In Viska Voice, tap "Scan QR code" (or copy the pairing link and tap "Paste link").
    Confirm the pairing and run "Test connection".
 
 The server list starts empty; nothing is preconfigured. You can add more servers, for example one
 at home and one at work, each with its own address and token, and tap the circle on a server card
-to choose the one Viska Voice uses.
+to choose the one Viska Voice uses. If the selected server does not answer and automatic fallback
+is on (it is by default), the next server in your list is tried.
+
+## Privacy
+
+- Audio goes only to Viska servers you have added yourself, your own Viska host or Viska Server,
+  over an encrypted connection via Tailscale or HTTPS.
+- If the selected server does not answer and automatic fallback is on, the next server in your
+  list is tried.
+- When the phone transcribes by itself, nothing leaves the phone, unless you turn on proofreading
+  with your own Ollama Cloud key: then the text, never the audio, is sent to Ollama Cloud, which
+  does not store it.
+- There is no telemetry or analytics, and no accounts.
+- Server tokens and keys are stored only on this phone.
+
+The app is in English and Swedish and follows the phone's language. It has a privacy note in Settings and an "About / Licenses" screen.
 
 ### Verify the download
 
+Replace `<version>` with the version you downloaded.
+
 ```
-sha256sum -c viska-voice-0.8.0.apk.sha256
-apksigner verify --print-certs viska-voice-0.8.0.apk
+sha256sum -c viska-voice-<version>.apk.sha256
+apksigner verify --print-certs viska-voice-<version>.apk
 ```
 
 Signing certificate SHA-256 fingerprint:
@@ -104,10 +135,15 @@ A signed release build (`assembleRelease`) needs `android/keystore/keystore.prop
 your own keystore; the keystore is not part of the repository. Without it the release APK is
 unsigned.
 
-The protocol is described in `PROTOCOL.md`. The temporary `server/` directory is a standalone
-server that Viska Desktop's host mode replaces.
+The protocol is described in `PROTOCOL.md`, which points to the canonical host protocol and lists
+the extensions Voice uses.
+
+The standalone server that used to live in `server/` (viska-remote) has been removed from this
+repository; it is now Viska Server, at `github.com/aeonmediagroup/viska-server`. If you have
+viska-remote installed, migrate with Viska Server's installer. The old code remains in the git
+history.
 
 ## License
 
-GPL-3.0-or-later. See `LICENSE`. Third-party components (all Apache-2.0) are listed in
-`NOTICE.md`.
+GPL-3.0-or-later. See `LICENSE`. Third-party components (Apache-2.0, and MIT for whisper.cpp and ggml)
+are listed in `NOTICE.md`.
