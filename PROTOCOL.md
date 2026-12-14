@@ -1,20 +1,23 @@
 # Viska Voice protocol
 
-The canonical protocol description now lives in the Viska Desktop repository
-(`aeonmediagroup/viska`): `docs/HOST_PROTOCOL.md` (protocol v1, host mode).
-It is a strict superset of the original v1 in this file's history: `GET /v1/models`, an optional
-`model` in `start`, the error code `model_not_installed`, and optional `lang`/`proofread`
-overrides in `end`.
+The canonical protocol is the Viska host protocol, described in `docs/HOST_PROTOCOL.md` in the
+Viska repository (`github.com/aeonmediagroup/viska`). It covers `/health`, the WebSocket
+`/v1/dictate` and `GET /v1/models`. This file no longer describes the wire format; read the
+canonical document for message shapes, error codes and limits.
 
-Viska Voice 0.3.0 implements host protocol v1: `/health`, WS `/v1/dictate` (including the
-`lang`/`proofread` overrides in `end` and `model_not_installed` handling) and `GET /v1/models`
-for the connection test (404 from the old standalone server is tolerated). It does not yet send
-`model` in `start`.
+Viska Voice implements the host protocol as a client. The standalone server that used to live in
+this repository (`viska-remote`) has been removed; its replacement is Viska Server
+(`github.com/aeonmediagroup/viska-server`), which implements the full host protocol.
 
-Viska Voice 0.6.0 also sends the optional `prompt` field in `start` (the user's custom
-proofreading prompt, at most 4,000 characters) when one is set. Hosts that predate the field
-ignore it.
+## Extensions used by Viska Voice 0.9.2
 
-The temporary standalone server in `server/` still speaks the original v1 (no `/v1/models`,
-no `model_not_installed`). It is replaced by Viska Server (`aeonmediagroup/viska-server`), which
-implements the full host protocol.
+| Extension | How Voice uses it | Where in the code |
+|---|---|---|
+| LAN pinning | The pairing link `viska-voice://pair?url=...&token=...` may carry `pin=cert-sha256:<base64url>`, the SHA-256 of the host's DER-encoded leaf certificate (43 characters, no padding). With a pin, Voice trusts exactly that certificate and no other (system CAs, host name and dates are not checked), and bypasses HTTP proxies. A link with an invalid pin is rejected. Servers without a pin use normal HTTPS. | `net/PairingLink.kt`, `net/PinnedTls.kt` |
+| Opus | When the host lists `opus` in `features` of `/health` (Android 10 or later), `start` carries `"codec": "opus"` and the audio is sent as Ogg Opus in binary frames. Otherwise the audio is PCM16, 16 kHz, little endian. | `audio/AudioEncoder.kt`, `net/Protocol.kt` |
+| Progressive results | `start` carries `"progressive": true` when the setting is on. If the host's `ready` answers `"progressive": true`, it may send `{"type":"partial","seq":N,"text":"..."}` while the user is still speaking. Voice ignores a `partial` whose `seq` is not newer than the last one. The final `result` is authoritative. | `net/Protocol.kt`, `session/DictationSession.kt` |
+| Proofreading prompt | `start` carries `"prompt"`, the user's own proofreading instructions, trimmed to at most 4,000 characters. A blank prompt is not sent. Hosts that do not know the field ignore it and use their own prompt. | `net/Protocol.kt` |
+| Fallback chain | A client-side behaviour with no new message. When the selected server fails, Voice tries the next servers in the user's list, one attempt each. Failure means: no connection, no `ready`, `start` could not be sent, an error such as `bad_request` or `too_long`, or an empty transcript although speech was heard. The selected server is always first. A fallback server's features are unknown, so it gets plain PCM16 and no progressive mode, and the whole utterance is sent again. Can be turned off in Settings. | `session/DictationSession.kt`, `settings/ViskaPrefs.kt` |
+
+Everything above is optional on the host side: Voice works against any host that implements the
+base host protocol.
