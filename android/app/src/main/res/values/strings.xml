@@ -117,7 +117,7 @@
     <string name="pair_complete">Paired. Connection test:</string>
     <string name="done_button">Done</string>
     <string name="privacy_title">Privacy</string>
-    <string name="privacy_text">Audio is sent only to the server you selected, your own Viska host or Viska Server, over an encrypted connection via Tailscale or HTTPS. There is no cloud service, telemetry or analytics. Each server’s token is stored only locally on this phone.</string>
+    <string name="privacy_text">Audio goes only to Viska servers you have added yourself, your own Viska host or Viska Server, over an encrypted connection via Tailscale or HTTPS. If the selected server does not answer and automatic fallback is on, the next server in your list is tried. When the phone transcribes by itself, nothing leaves the phone, unless you turn on proofreading with your own Ollama Cloud key: then the text, never the audio, is sent to Ollama Cloud, which does not store it. There is no telemetry or analytics. Server tokens and keys are stored only on this phone.</string>
     <string name="license_summary">Viska Voice is free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later). The source code and license text are in the project repository.</string>
     <string name="license">License</string>
     <string name="third_party">Third-party components</string>

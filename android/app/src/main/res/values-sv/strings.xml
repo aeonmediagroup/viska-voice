@@ -117,7 +117,7 @@
     <string name="pair_complete">Parkopplad. Anslutningstest:</string>
     <string name="done_button">Klar</string>
     <string name="privacy_title">Integritet</string>
-    <string name="privacy_text">Ljudet skickas bara till den server du har valt, din egen Viska-värd eller Viska Server, över en krypterad anslutning via Tailscale eller HTTPS. Det finns ingen molntjänst, ingen telemetri och ingen statistik. Varje servers token sparas bara lokalt på den här telefonen.</string>
+    <string name="privacy_text">Ljudet skickas bara till Viska-servrar som du själv har lagt till, din egen Viska-värd eller Viska Server, över en krypterad anslutning via Tailscale eller HTTPS. Om den valda servern inte svarar och automatisk reserv är på, provas nästa server i listan. När telefonen själv gör om talet till text lämnar ingenting telefonen, om du inte slår på korrektur med din egen nyckel till Ollama Cloud: då skickas texten, aldrig ljudet, till Ollama Cloud, som inte sparar den. Det finns ingen telemetri eller statistik. Serverns token och nycklar sparas bara på den här telefonen.</string>
     <string name="license_summary">Viska Voice är fri programvara under GNU General Public License, version 3 eller senare (GPL-3.0-or-later). Källkoden och licenstexten finns i projektets arkiv.</string>
     <string name="license">Licens</string>
     <string name="third_party">Tredjepartskomponenter</string>
