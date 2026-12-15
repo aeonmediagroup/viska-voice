@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import se.idealvision.viska.voice.ui.ViskaTheme
 class AboutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         // Full MIT text for the bundled whisper.cpp and ggml (assets/licenses/whisper.cpp.txt).
         val whisperLicense = LegalText.readLicense(this, LegalText.WHISPER_LICENSE_ASSET)

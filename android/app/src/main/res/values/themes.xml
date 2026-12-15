@@ -5,8 +5,6 @@
         <item name="android:windowBackground">#F8F6F0</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#F8F6F0</item>
-        <item name="android:navigationBarColor">#F8F6F0</item>
     </style>
     <style name="Theme.Viska.Dialog" parent="android:Theme.Material.Light.Dialog.NoActionBar">
         <item name="android:colorPrimary">#BC3307</item>
