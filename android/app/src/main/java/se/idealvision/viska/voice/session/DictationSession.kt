@@ -234,7 +234,7 @@ class DictationSession(
         if (silent || bytes >= maxBytes - 1) stopLocked() // -1: tolerate one odd byte
     }
 
-    /** Change Rå/Intuitiv for the current utterance; sent with `end` (also on resends). */
+    /** Change Raw/Intuitive for the current utterance; sent with `end` (also on resends). */
     fun setProofread(mode: ProofreadMode): Unit = synchronized(lock) { cfg = cfg.copy(proofread = mode) }
 
     /** Change the language for the current utterance; sent with `end` (also on resends). */
@@ -569,7 +569,7 @@ class DictationSession(
                 "model_not_installed" -> {
                     if (switchToNextServerLocked()) return
                     // Keep the audio: the user can
-                    // switch the language chip and press "Försök igen". Can also arrive while still recording.
+                    // switch the language chip and press "Try again". Can also arrive while still recording.
                     val lang = if (endSent) langOverride ?: cfg.lang else cfg.lang
                     if (_state.value == SessionState.Recording) {
                         try { encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) } } catch (_: Exception) {}

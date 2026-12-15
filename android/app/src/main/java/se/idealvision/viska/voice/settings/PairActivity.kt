@@ -37,7 +37,7 @@ import se.idealvision.viska.voice.ui.ViskaTheme
 
 /**
  * Opened by `viska-voice://pair?url=…&token=…` (QR code from Viska Desktop in host mode, scanned with
- * the camera app) or from the "Klistra in parkopplingslänk" button in Settings. Shows a confirmation
+ * the camera app) or from the "Paste link" button in Settings. Shows a confirmation
  * screen, saves on confirm and reports the connection test. The token is never logged or displayed.
  */
 class PairActivity : ComponentActivity() {

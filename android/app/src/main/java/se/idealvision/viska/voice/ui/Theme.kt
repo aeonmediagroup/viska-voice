@@ -16,7 +16,7 @@ val ViskaSignal = Color(0xFFFA4B16)
 /** Warm off-white on [ViskaSignal], the colour of the bars in the app icon. */
 val ViskaOnSignal = Color(0xFFFFFAF0)
 
-/** Viska "Anslag" palette, orange variant (see website design-proposals): signal orange on warm paper and ink. Fixed, no dynamic colour. */
+/** Viska orange palette (matches Viska Desktop): signal orange on warm paper and ink. Fixed, no dynamic colour. */
 private val ViskaLight = lightColorScheme(
     primary = Color(0xFFBC3307),
     onPrimary = Color.White,

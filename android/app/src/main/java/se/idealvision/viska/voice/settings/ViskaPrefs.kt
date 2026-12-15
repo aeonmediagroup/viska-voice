@@ -120,7 +120,7 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = sp.getBoolean(K_FOLLOW, true)
         set(v) = sp.edit().putBoolean(K_FOLLOW, v).apply()
 
-    /** Comma separated languages the keyboard may select ("Språk som följer tangentbordet"). */
+    /** Comma separated languages the keyboard may select ("Languages that follow the keyboard"). */
     var followLanguages: String
         get() = sp.getString(K_FOLLOW_LANGS, "sv,en") ?: "sv,en"
         set(v) = sp.edit().putString(K_FOLLOW_LANGS, v).apply()

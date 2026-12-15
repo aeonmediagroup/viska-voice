@@ -8,7 +8,7 @@ interface StringStore {
 }
 
 /**
- * Persisted language state: the "Språk" setting (last/sv/en/auto) and the language used last time.
+ * Persisted language state: the "Language" setting (last/sv/en/auto) and the language used last time.
  *
  * Migration: before 0.5.0 the setting was "sv" unless the user changed it, and "sv" was also the
  * default, so a stored "sv" is indistinguishable from "never touched". It is migrated once to

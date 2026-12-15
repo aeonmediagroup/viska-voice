@@ -469,7 +469,7 @@ private fun SettingsScreen(
 }
 
 /**
- * One server: the header selects it ("Använd den här") and toggles the editor; the
+ * One server: the header selects it ("Tap the circle to use this one") and toggles the editor; the
  * address and its own token sit together, and the connection test reports in place.
  */
 @Composable

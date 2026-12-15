@@ -15,7 +15,7 @@ object DictationLimits {
     /** Options for "Stoppa efter tystnad" in seconds; 0 = off. */
     val SILENCE_OPTIONS = listOf(0, 2, 3, 5, 10, 20, 30)
     const val DEFAULT_SILENCE_SECONDS = 2
-    /** Options for "Maxlängd för en diktering" in minutes. */
+    /** Options for "Maximum dictation length" in minutes. */
     val MAX_MINUTES_OPTIONS = listOf(1, 2, 5, 10)
     const val DEFAULT_MAX_MINUTES = 10
     /** The remaining time is shown during the last this many seconds. */
