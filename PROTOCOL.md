@@ -5,9 +5,8 @@ Viska repository (`github.com/aeonmediagroup/viska`). It covers `/health`, the W
 `/v1/dictate` and `GET /v1/models`. This file no longer describes the wire format; read the
 canonical document for message shapes, error codes and limits.
 
-Viska Voice implements the host protocol as a client. The standalone server that used to live in
-this repository (`viska-remote`) has been removed; its replacement is Viska Server
-(`github.com/aeonmediagroup/viska-server`), which implements the full host protocol.
+Viska Voice implements the host protocol as a client. The matching server is Viska Server
+(`github.com/aeonmediagroup/viska-server`).
 
 ## Extensions used by Viska Voice 0.9.2
 
