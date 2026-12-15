@@ -4,6 +4,14 @@
 
 ### Changed
 
+- The app now targets Android 16 (API 36) and is built with Android Gradle Plugin 8.11.1, as Google
+  Play requires for new apps. Screens draw edge-to-edge with proper system-bar insets, and the
+  native speech library is 16 KB page-size aligned.
+- `bundleRelease` builds a signed Android App Bundle for Google Play. That "play" channel hides
+  the website update check, because Play apps are updated through Play only (override with
+  `-PviskaChannel=direct|play`).
+- Removed the unused `ACCESS_NETWORK_STATE` permission.
+
 - The privacy text (Settings, About / Licenses, README) now states what really happens: audio goes
   only to Viska servers you added, the next server is tried when automatic fallback is on, and
   with your own Ollama Cloud key for proofreading on the phone only the text is sent.
