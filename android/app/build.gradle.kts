@@ -30,7 +30,7 @@ android {
         minSdk = 28
         targetSdk = 36
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 20
+        versionCode = 21
         versionName = "0.9.3"
         buildConfigField("boolean", "SELF_UPDATE_CHECK", (viskaChannel != "play").toString())
         externalNativeBuild {

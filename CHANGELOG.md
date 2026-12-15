@@ -11,6 +11,11 @@
   the website update check, because Play apps are updated through Play only (override with
   `-PviskaChannel=direct|play`).
 - Removed the unused `ACCESS_NETWORK_STATE` permission.
+- The keyboard no longer records in password fields (text, visible, web and numeric passwords).
+  It shows "Viska Voice does not dictate into password fields." and Cancel returns to the previous
+  keyboard.
+- Settings and About now link to the privacy policy (https://getviska.app/privacy/) and to the
+  source code (https://github.com/aeonmediagroup/viska-voice).
 
 - The privacy text (Settings, About / Licenses, README) now states what really happens: audio goes
   only to Viska servers you added, the next server is tried when automatic fallback is on, and

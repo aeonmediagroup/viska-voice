@@ -442,6 +442,8 @@ private fun SettingsScreen(
             HorizontalDivider()
             Text(stringResource(R.string.privacy_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.privacy_text))
+            OutlinedButton(onClick = { openUrl(ctx, PRIVACY_POLICY_URL) }) { Text(stringResource(R.string.privacy_policy)) }
+            OutlinedButton(onClick = { openUrl(ctx, SOURCE_CODE_URL) }) { Text(stringResource(R.string.source_code)) }
             OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, AboutActivity::class.java)) }) {
                 Text(stringResource(R.string.about_licenses))
             }
