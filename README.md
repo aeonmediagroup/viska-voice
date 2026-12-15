@@ -1,9 +1,20 @@
+<p align="center">
+  <img src="docs/images/viska-voice-banner.png" width="820" alt="Viska Voice. Your voice, typed. Android.">
+</p>
+
 # Viska Voice
 
-Viska Voice is a voice input method for Android. It records your speech and sends it over an
-encrypted connection to your own GPU host, either Viska Desktop in host mode or Viska Server on an
-Ubuntu machine, where it is transcribed (and optionally proofread) and typed into whatever field
-you are in.
+<img src="docs/images/viska-voice-phone.webp" width="240" align="right" alt="Viska Voice set to transcribe on the phone, with a Swedish and an English speech model">
+
+Viska Voice is a voice input method for Android. It turns your speech into text on the phone
+itself, or sends it over an encrypted connection to your own GPU host, either Viska Desktop in host
+mode or Viska Server on an Ubuntu machine. The text (optionally proofread) is typed into whatever
+field you are in.
+
+Viska Voice is on its way to Google Play. Until then, install it from
+[getviska.app/voice](https://getviska.app/voice/). It is the phone side of
+[Viska](https://github.com/aeonmediagroup/viska), the private dictation app for Mac, Windows and
+Linux.
 
 ## Quick start
 
