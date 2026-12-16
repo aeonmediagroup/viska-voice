@@ -6,6 +6,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+/**
+ * Distribution channel. Bundles (`bundleRelease`, for Google Play) default to "play": the
+ * in-app "check for updates" link to the website is hidden, because Play apps must be updated
+ * through Play. Everything else (the sideloaded APK) defaults to "direct". Override with
+ * `-PviskaChannel=play|direct`.
+ */
+val viskaChannel: String = (findProperty("viskaChannel") as String?)
+    ?: if (gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }) "play" else "direct"
+
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore/keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -13,16 +22,21 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "se.idealvision.viska.voice"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "27.1.12297006"
 
     defaultConfig {
         applicationId = "se.idealvision.viska.voice"
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 19
-        versionName = "0.9.2"
+        versionCode = 21
+        versionName = "0.9.3"
+        buildConfigField("boolean", "SELF_UPDATE_CHECK", (viskaChannel != "play").toString())
+        externalNativeBuild {
+            // Google Play requires 16 KB page-size compatible native libraries (NDK r27 needs the flag).
+            cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" }
+        }
     }
 
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -41,6 +55,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
             if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }

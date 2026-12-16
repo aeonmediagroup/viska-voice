@@ -74,6 +74,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private lateinit var runtime: DictationRuntime
     private val controller get() = runtime.controller
     private val needsPermission = MutableStateFlow(false)
+    /** The field the keyboard is shown for is a password field: nothing is recorded (see [PasswordFields]). */
+    private val passwordBlocked = MutableStateFlow(false)
     private lateinit var imeHosts: ImeHosts
     private lateinit var selector: HostSelector
 
@@ -86,6 +88,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
 
         override fun commit(text: String, result: DictationResult): Boolean {
             val ic = currentInputConnection ?: return false
+            // A dictation that was already running never lands in a password field; it goes to the clipboard.
+            if (currentInputEditorInfo?.let { PasswordFields.isPassword(it.inputType) } == true) return false
             val toInsert = TextInsertion.prepare(text, ic.getTextBeforeCursor(4, 0))
             if (toInsert.isEmpty()) return true
             ic.beginBatchEdit()
@@ -127,7 +131,9 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
             setContent {
                 ViskaTheme {
                     val noPerm by needsPermission.collectAsState()
-                    if (noPerm) PermissionPanel(onOpen = ::openPermissionSettings, onCancel = ::switchBack)
+                    val noPassword by passwordBlocked.collectAsState()
+                    if (noPassword) PasswordBlockedPanel(onCancel = ::switchBack)
+                    else if (noPerm) PermissionPanel(onOpen = ::openPermissionSettings, onCancel = ::switchBack)
                     else DictationPanel(
                         controller, onCancel = ::cancelAndSwitchBack, hostActive = runtime.hostMemory.active,
                         recent = runtime.recentSegments.segments, onInsertRecent = ::insertRecent,
@@ -143,7 +149,14 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         super.onStartInputView(info, restarting)
         val coordinator = runtime.coordinator
         // A running (or retryable) dictation is never restarted: the panel just shows its live state.
-        if (coordinator.isActive()) { needsPermission.value = false; return }
+        if (coordinator.isActive()) { needsPermission.value = false; passwordBlocked.value = false; return }
+        // Owner decision: never record for a password field. Show a short note; Cancel goes back to the previous keyboard.
+        if (info != null && PasswordFields.isPassword(info.inputType)) {
+            passwordBlocked.value = true
+            needsPermission.value = false
+            return
+        }
+        passwordBlocked.value = false
         if (!controller.hasMicPermission()) {
             needsPermission.value = true
             return
@@ -259,6 +272,20 @@ private fun PermissionPanel(onOpen: () -> Unit, onCancel: () -> Unit) {
         ) {
             Text(stringResource(R.string.permission_panel), style = MaterialTheme.typography.bodyLarge)
             Button(onClick = onOpen) { Text(stringResource(R.string.open_settings)) }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun PasswordBlockedPanel(onCancel: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().height(260.dp).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(stringResource(R.string.password_field_blocked), style = MaterialTheme.typography.bodyLarge)
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }

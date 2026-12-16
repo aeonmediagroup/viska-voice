@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -82,6 +83,7 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val prefs = ViskaPrefs(this)
         val autoRequest = intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)
         // New installs get the start guide once; phones that already use a server do not.
@@ -440,28 +442,33 @@ private fun SettingsScreen(
             HorizontalDivider()
             Text(stringResource(R.string.privacy_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.privacy_text))
+            OutlinedButton(onClick = { openUrl(ctx, PRIVACY_POLICY_URL) }) { Text(stringResource(R.string.privacy_policy)) }
+            OutlinedButton(onClick = { openUrl(ctx, SOURCE_CODE_URL) }) { Text(stringResource(R.string.source_code)) }
             OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, AboutActivity::class.java)) }) {
                 Text(stringResource(R.string.about_licenses))
             }
             Text(stringResource(R.string.version_label, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = {
-                checkingUpdate = true
-                updateResult = null
-                updateScope.launch {
-                    updateResult = updateChecker.check(BuildConfig.VERSION_NAME)
-                    checkingUpdate = false
-                }
-            }, enabled = !checkingUpdate) { Text(if (checkingUpdate) stringResource(R.string.checking) else stringResource(R.string.check_updates)) }
-            when (val result = updateResult) {
-                UpdateResult.UpToDate -> Text(stringResource(R.string.up_to_date))
-                is UpdateResult.Available -> {
-                    Text(stringResource(R.string.available_version, result.version))
-                    TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.url))) }) {
-                        Text(stringResource(R.string.open_download))
+            // The Google Play build is updated through Play only, so it has no link to the website download.
+            if (BuildConfig.SELF_UPDATE_CHECK) {
+                OutlinedButton(onClick = {
+                    checkingUpdate = true
+                    updateResult = null
+                    updateScope.launch {
+                        updateResult = updateChecker.check(BuildConfig.VERSION_NAME)
+                        checkingUpdate = false
                     }
+                }, enabled = !checkingUpdate) { Text(if (checkingUpdate) stringResource(R.string.checking) else stringResource(R.string.check_updates)) }
+                when (val result = updateResult) {
+                    UpdateResult.UpToDate -> Text(stringResource(R.string.up_to_date))
+                    is UpdateResult.Available -> {
+                        Text(stringResource(R.string.available_version, result.version))
+                        TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.url))) }) {
+                            Text(stringResource(R.string.open_download))
+                        }
+                    }
+                    is UpdateResult.Failed -> Text(stringResource(R.string.update_failed, result.message.resolve(ctx)))
+                    null -> Unit
                 }
-                is UpdateResult.Failed -> Text(stringResource(R.string.update_failed, result.message.resolve(ctx)))
-                null -> Unit
             }
 
         }
