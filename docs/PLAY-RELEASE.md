@@ -1,7 +1,8 @@
 # Building the Google Play bundle
 
+Set up JDK 17 and the Android SDK as described under "Build from source" in the README, then:
+
 ```sh
-. /Volumes/External/Development/viska/env.sh
 cd android
 ./gradlew bundleRelease          # app/build/outputs/bundle/release/app-release.aab
 ```
