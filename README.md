@@ -16,6 +16,14 @@ Viska Voice is on its way to Google Play. Until then, install it from
 [Viska](https://github.com/aeonmediagroup/viska), the private dictation app for Mac, Windows and
 Linux.
 
+## Speak freely
+
+People speak differently when they know someone is listening. Viska Voice turns what you say into
+text on your phone or on a computer you own, so your drafts and honest thoughts stay yours. No
+account, no analytics, and no one else listening.
+
+<p align="right"><em>To speak freely is free speech.</em></p>
+
 ## Quick start
 
 There are two ways to use Viska Voice. They can be combined: the phone can transcribe by itself
