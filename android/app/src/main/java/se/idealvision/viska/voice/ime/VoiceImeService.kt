@@ -148,10 +148,18 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val coordinator = runtime.coordinator
+        val passwordField = info != null && PasswordFields.isPassword(info.inputType)
         // A running (or retryable) dictation is never restarted: the panel just shows its live state.
-        if (coordinator.isActive()) { needsPermission.value = false; passwordBlocked.value = false; return }
+        if (coordinator.isActive()) {
+            needsPermission.value = false
+            // Never keep recording while a password field has focus: stop now. The text is transcribed and,
+            // because the field is a password field, goes to the clipboard instead (see sink.commit).
+            if (passwordField && controller.session.state.value == SessionState.Recording) controller.stop()
+            passwordBlocked.value = passwordField
+            return
+        }
         // Owner decision: never record for a password field. Show a short note; Cancel goes back to the previous keyboard.
-        if (info != null && PasswordFields.isPassword(info.inputType)) {
+        if (passwordField) {
             passwordBlocked.value = true
             needsPermission.value = false
             return
