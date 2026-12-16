@@ -32,7 +32,7 @@ jobs:
         with:
           # The pinned NDK and CMake versions come from app/build.gradle.kts.
           packages: "platform-tools platforms;android-35 build-tools;34.0.0 ndk;27.1.12297006 cmake;3.22.1"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Unit tests and lint (debug)
         run: ./gradlew --console=plain --max-workers=3 testDebugUnitTest lintDebug
       - uses: actions/upload-artifact@v4
