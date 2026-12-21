@@ -30,8 +30,8 @@ android {
         minSdk = 28
         targetSdk = 36
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 23
-        versionName = "0.9.4"
+        versionCode = 24
+        versionName = "0.9.5"
         buildConfigField("boolean", "SELF_UPDATE_CHECK", (viskaChannel != "play").toString())
         externalNativeBuild {
             // Google Play requires 16 KB page-size compatible native libraries (NDK r27 needs the flag).

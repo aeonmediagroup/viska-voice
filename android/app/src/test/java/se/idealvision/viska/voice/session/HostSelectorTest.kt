@@ -64,7 +64,7 @@ class HostSelectorTest {
         selector(a, b, c).go()
         assertEquals(1, c.runs)
         assertNull(allFailed)
-        assertEquals(HostPath.IME_DIRECT, memory.remembered)
+        assertNull(memory.remembered)
         assertEquals(HostPath.IME_DIRECT, memory.active.value)
         assertEquals(listOf("a", "b", "c"), sink.entries.single().attempts.map { it.path })
         assertEquals("c", sink.entries.single().chosen)
@@ -85,12 +85,22 @@ class HostSelectorTest {
 
     @Test fun rememberedResultSkipsFailedHostsNextTime() {
         val a = FakeHost(HostPath.SERVICE_FGS, SecurityException("a"))
+        val b = FakeHost(HostPath.IME_FGS)
+        val c = FakeHost(HostPath.IME_DIRECT)
+        val sel = selector(a, b, c)
+        sel.go(); sel.go()
+        assertEquals(1, a.started); assertEquals(2, b.runs); assertEquals(0, c.runs)
+        assertEquals(1, sink.entries.size) // the second, uneventful start is not logged again
+    }
+
+    @Test fun recordingWithoutAServiceIsNeverSettledFor() {
+        val a = FakeHost(HostPath.SERVICE_FGS, SecurityException("a"))
         val b = FakeHost(HostPath.IME_FGS, SecurityException("b"))
         val c = FakeHost(HostPath.IME_DIRECT)
         val sel = selector(a, b, c)
         sel.go(); sel.go()
-        assertEquals(1, a.started); assertEquals(1, b.started); assertEquals(2, c.runs)
-        assertEquals(1, sink.entries.size) // the second, uneventful start is not logged again
+        assertEquals(2, a.started); assertEquals(2, b.started); assertEquals(2, c.runs)
+        assertNull(memory.remembered)
     }
 
     @Test fun rememberedHostThatFailsLaterFallsThrough() {

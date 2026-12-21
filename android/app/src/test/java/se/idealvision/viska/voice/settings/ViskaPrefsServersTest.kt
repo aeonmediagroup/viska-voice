@@ -28,7 +28,7 @@ class ViskaPrefsServersTest {
         assertEquals("kb-whisper-small-ggml-q5", prefs.localModelFor("sv"))
         assertEquals("whisper-small-ggml-q5", prefs.localModelFor("en"))
         assertEquals("whisper-small-ggml-q5", prefs.localModelFor("fr"))
-        assertEquals("kimi-k3", prefs.cloudProofreadModel)
+        assertEquals("deepseek-v4.1-flash:1214", prefs.cloudProofreadModel)
         prefs.setOllamaKey("test-only")
         assertTrue(prefs.hasOllamaKey)
         assertEquals("test-only", prefs.sessionConfig().ollamaKey)
@@ -45,19 +45,19 @@ class ViskaPrefsServersTest {
         assertEquals(ViskaPrefs.DEFAULT_CLOUD_PROOFREAD_MODEL, SessionConfig(server = null).cloudProofreadModel)
     }
 
-    @Test fun oldProofreadDefaultsMigrateToKimi() {
-        for (old in listOf("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash")) {
+    @Test fun oldProofreadDefaultsMigrateToTheCurrentOne() {
+        for (old in listOf("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash", "kimi-k3")) {
             val (values, store) = stored()
             values["cloud_proofread_model"] = old
             val prefs = ViskaPrefs(store)
-            assertEquals("kimi-k3", prefs.cloudProofreadModel)
-            assertEquals("kimi-k3", values["cloud_proofread_model"])
-            assertEquals("kimi-k3", prefs.sessionConfig().cloudProofreadModel)
+            assertEquals("deepseek-v4.1-flash:1214", prefs.cloudProofreadModel)
+            assertEquals("deepseek-v4.1-flash:1214", values["cloud_proofread_model"])
+            assertEquals("deepseek-v4.1-flash:1214", prefs.sessionConfig().cloudProofreadModel)
         }
     }
 
     @Test fun ownProofreadModelIsLeftAlone() {
-        for (own in listOf("gpt-oss:120b", "deepseek-v4.1-flash:2000", "deepseek-v4.1-flash-x", "kimi-k3")) {
+        for (own in listOf("gpt-oss:120b", "deepseek-v4.1-flash:2000", "deepseek-v4.1-flash-x", "kimi-k3.1-pro")) {
             val (values, store) = stored()
             values["cloud_proofread_model"] = own
             val prefs = ViskaPrefs(store)

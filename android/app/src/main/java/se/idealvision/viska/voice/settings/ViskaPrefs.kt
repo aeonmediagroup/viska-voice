@@ -264,10 +264,10 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
 
     companion object {
         /** Default Ollama Cloud model for proofreading on the phone (the one place it is defined). */
-        const val DEFAULT_CLOUD_PROOFREAD_MODEL = "kimi-k3"
+        const val DEFAULT_CLOUD_PROOFREAD_MODEL = "deepseek-v4.1-flash:1214"
 
         /** Earlier defaults; a saved value that is exactly one of these is moved to the new default. */
-        val LEGACY_CLOUD_PROOFREAD_MODELS = setOf("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash")
+        val LEGACY_CLOUD_PROOFREAD_MODELS = setOf("deepseek-v4.1-flash:1017", "deepseek-v4.1-flash", "kimi-k3")
 
         /** Null or an earlier default becomes [DEFAULT_CLOUD_PROOFREAD_MODEL]; the user's own choice is kept. */
         fun migrateCloudProofreadModel(saved: String?): String =

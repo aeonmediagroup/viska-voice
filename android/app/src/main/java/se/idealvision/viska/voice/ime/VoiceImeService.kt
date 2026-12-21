@@ -191,11 +191,33 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         )
         coordinator.onPanelShown(info?.let { FieldTarget(it.packageName, it.fieldId, it.inputType, it.imeOptions, it.hintText?.toString()) }) {
             controller.prefs.rememberLanguage(lang)
-            selector.start(lang) { e ->
-                // Even the last resort failed; the exception is in the diagnostics.
-                controller.session.failToStart(UiText.Res(R.string.cannot_start_recording_detail, listOf(e.javaClass.simpleName)))
-                coordinator.startHandled()
+            whenPanelOnScreen {
+                selector.start(lang) { e ->
+                    // Even the last resort failed; the exception is in the diagnostics.
+                    controller.session.failToStart(UiText.Res(R.string.cannot_start_recording_detail, listOf(e.javaClass.simpleName)))
+                    coordinator.startHandled()
+                }
             }
+        }
+    }
+
+    /**
+     * Runs [start] once the keyboard is really on the screen.
+     *
+     * Android only gives a foreground service the microphone when the app has a visible window at that
+     * moment. onStartInputView comes before the window's first frame, so a service started from there was
+     * refused, and the recording then ended as soon as the keyboard was closed.
+     */
+    private fun whenPanelOnScreen(start: () -> Unit) {
+        val decor = window?.window?.decorView
+        if (decor == null) { start(); return }
+        var pending = true
+        val once = Runnable { if (pending) { pending = false; start() } }
+        decor.postDelayed(once, PANEL_TIMEOUT_MS) // never let a missing frame block a dictation
+        decor.postOnAnimation {
+            // The system marks the window visible when it has shown the frame, just after it was drawn.
+            decor.postOnAnimation { decor.postDelayed(once, PANEL_SHOWN_MS) }
+            decor.invalidate()
         }
     }
 
@@ -269,6 +291,9 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         requestHideSelf(0)
     }
 }
+
+private const val PANEL_SHOWN_MS = 120L
+private const val PANEL_TIMEOUT_MS = 700L
 
 @androidx.compose.runtime.Composable
 private fun PermissionPanel(onOpen: () -> Unit, onCancel: () -> Unit) {

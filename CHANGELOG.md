@@ -2,8 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **0.9.5:** Recording keeps going when you leave the keyboard or the screen turns off. Android could
+  refuse the background recording because it was requested just before the keyboard was on the
+  screen, and Viska Voice then stayed with a recording that ended with the keyboard.
+
 ### Changed
 
+- **0.9.5:** DeepSeek V4.1 Flash 1214 is the default model for proofreading on the phone with
+  Ollama Cloud.
 - **0.9.4:** New standard prompts for proofreading on the phone; a saved copy of an earlier
   standard prompt is cleared.
 - **0.9.4:** Recent segments are kept in memory only. Turn on the new "Keep after restart" setting

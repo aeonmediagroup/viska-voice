@@ -43,7 +43,7 @@ class HostMemory {
 }
 
 /**
- * Picks the best host: a, then b, then c, remembering the first that worked so later dictations skip the
+ * Picks the best host: a, then b, then c, remembering a or b when it worked so later dictations skip the
  * ones that failed. Never blocks dictation: as long as one host is left it is tried after a failure.
  */
 class HostSelector(
@@ -68,7 +68,9 @@ class HostSelector(
             reported = true
             if (err == null) {
                 attempts += AttemptRecord.success(host.path.tag)
-                memory.remembered = host.path
+                // Recording without a service stops with the keyboard, so it is never settled for:
+                // the next dictation tries the better hosts again.
+                memory.remembered = host.path.takeIf { it != HostPath.IME_DIRECT }
                 memory.setActive(host.path)
                 // Only worth a record when something failed on the way or this is the first result in this process.
                 if (fresh || attempts.size > 1) record(attempts, host.path)
