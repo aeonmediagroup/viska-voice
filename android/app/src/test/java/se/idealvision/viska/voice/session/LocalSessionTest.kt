@@ -121,6 +121,51 @@ class LocalSessionTest {
         assertFalse(s.canTranscribeOnDevice.value)
     }
 
+    @Test fun failedPhoneTranscriptionKeepsTheAudioForTheServer() {
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, autoRecover = false,
+            localSpeech = LocalSpeech { _, _, _ -> error("no model") }, localAvailable = { true })
+        s.start(SessionConfig(ServerConfig("host", "wss://host.example", "token"),
+            silenceSeconds = 0.0, proofread = ProofreadMode.OFF))
+        s.onAudio(ByteArray(3200)); s.stop()
+        transport.conns.single().listener.onFailure(UiText.Res(R.string.connection_closed))
+        s.transcribeOnDevice()
+        repeat(200) { if ((s.state.value as? SessionState.Error)?.retryable != true) Thread.sleep(10) }
+        assertTrue((s.state.value as SessionState.Error).retryable)
+        assertEquals(3200L, s.bufferedBytes)
+        s.retry()
+        val retried = transport.conns.last()
+        retried.listener.onOpen()
+        assertEquals(3200, retried.audioBytes)
+    }
+
+    @Test fun audioIsDroppedWhenNothingCanUseIt() {
+        fun server() = SessionConfig(ServerConfig("host", "wss://host.example", "token"), silenceSeconds = 0.0)
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, autoRecover = false)
+        s.start(server())
+        s.onAudio(ByteArray(3200)); s.stop()
+        transport.conns.last().listener.onFailure(UiText.Res(R.string.invalid_token_401_capital))
+        assertEquals(0L, s.bufferedBytes)
+        assertEquals(0, s.bufferedAudio().size)
+
+        s.start(server())
+        s.onAudio(ByteArray(3200))
+        s.abort(UiText.Res(R.string.cannot_start_microphone))
+        assertEquals(0L, s.bufferedBytes)
+
+        s.start(server())
+        s.onAudio(ByteArray(3200)); s.cancel()
+        assertEquals(0L, s.bufferedBytes)
+
+        val device = DictationSession(FakeTransport(), scope, localSpeech = LocalSpeech { _, _, _ -> "hej" })
+        device.start(SessionConfig(null, silenceSeconds = 0.0, engineMode = "device", localProgressive = false))
+        device.onAudio(ByteArray(3200))
+        device.abort(UiText.Res(R.string.cannot_start_microphone), retryable = true)
+        assertFalse((device.state.value as SessionState.Error).retryable)
+        assertEquals(0L, device.bufferedBytes)
+    }
+
     @Test fun invalidTokenDoesNotOfferDeviceFallback() {
         val transport = FakeTransport()
         val s = DictationSession(transport, scope, autoRecover = false,

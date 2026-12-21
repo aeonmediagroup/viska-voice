@@ -275,8 +275,8 @@ class DictationSession(
         if (open) conn?.sendText(Protocol.encodeCancel())
         releaseEncoderLocked()
         teardownLocked(graceful = true)
-        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
-        localJob?.cancel(); localJob = null; localQueue?.close(); localQueue = null
+        localJob?.cancel(); localJob = null
+        dropAudioLocked()
         _canTranscribeOnDevice.value = false
         _state.value = SessionState.Idle
         _conn.value = ConnState.None
@@ -307,8 +307,19 @@ class DictationSession(
         releaseEncoderLocked()
         teardownLocked()
         localJob?.cancel(); localQueue?.close()
-        _state.value = SessionState.Error(message, retryable && bytes > 0 && cfg.engineMode == "server")
-        if (retryable && bytes > 0) { ended = true; allFailed = true }
+        val canRetry = retryable && bytes > 0 && cfg.engineMode == "server"
+        _state.value = SessionState.Error(message, canRetry)
+        if (canRetry) { ended = true; allFailed = true } else dropAudioLocked()
+    }
+
+    /**
+     * Audio is held only while a server or the phone can still turn it into text; every other end of an
+     * utterance goes through here.
+     */
+    private fun dropAudioLocked() {
+        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
+        localSegmenter = null
+        localQueue?.close(); localQueue = null
     }
 
     /** The dictation could not even be started (e.g. the foreground service was refused). */
@@ -320,8 +331,8 @@ class DictationSession(
     fun reset() = synchronized(lock) {
         releaseEncoderLocked()
         teardownLocked()
-        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
-        localJob?.cancel(); localJob = null; localQueue?.close(); localQueue = null
+        localJob?.cancel(); localJob = null
+        dropAudioLocked()
         _canTranscribeOnDevice.value = false
         _state.value = SessionState.Idle
         _conn.value = ConnState.None
@@ -616,7 +627,7 @@ class DictationSession(
     private fun finishLocked(r: DictationResult) {
         releaseEncoderLocked()
         teardownLocked(graceful = true)
-        chunks.clear(); pcmChunks.clear(); bytes = 0; sent = 0
+        dropAudioLocked()
         _canTranscribeOnDevice.value = false
         resultServerValue = chain.getOrNull(chainIndex)
         // The fallback notice goes first; an existing one (e.g. audio_trimmed) follows after it.
@@ -705,6 +716,8 @@ class DictationSession(
             !authenticationFailed && invalidConfig(cfg) == null,
         )
         offerFallbackLocked()
+        val s = _state.value
+        if (s is SessionState.Error && !s.retryable && !_canTranscribeOnDevice.value) dropAudioLocked()
     }
 
     private fun offerFallbackLocked() {
@@ -732,7 +745,8 @@ class DictationSession(
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { synchronized(lock) {
-                if (gen == generation) _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), false)
+                // The phone could not transcribe: keep the audio so a server can still be tried.
+                if (gen == generation) _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), true)
             } }
         }
     }
@@ -759,7 +773,10 @@ class DictationSession(
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { synchronized(lock) {
-                if (generation == gen) _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), false)
+                if (generation == gen) {
+                    _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), false)
+                    dropAudioLocked()
+                }
             } }
         }
     }
@@ -782,7 +799,7 @@ class DictationSession(
 
     private fun completeLocalLocked(result: DictationResult) {
         _partialText.value = ""
-        pcmChunks.clear(); chunks.clear(); bytes = 0
+        dropAudioLocked()
         _state.value = SessionState.Done(result)
     }
 
