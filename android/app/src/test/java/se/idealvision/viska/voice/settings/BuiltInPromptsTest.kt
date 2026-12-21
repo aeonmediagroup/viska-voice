@@ -15,8 +15,13 @@ class BuiltInPromptsTest {
         for (lang in listOf("sv", "en")) {
             val prompt = asset(lang)
             assertTrue(lang, BuiltInPrompts.isBuiltIn("\n  $prompt  \n"))
-            assertTrue(lang, BuiltInPrompts.isBuiltIn(prompt.take(Protocol.MAX_PROMPT_CHARS)))
+            assertTrue(lang, BuiltInPrompts.isBuiltIn(prompt.take(Protocol.LEGACY_MAX_PROMPT_CHARS)))
         }
+    }
+
+    @Test fun theListHoldsWellFormedHashes() {
+        assertEquals(50, BuiltInPrompts.HASHES.size)
+        assertTrue(BuiltInPrompts.HASHES.all { it.matches(Regex("[0-9a-f]{64}")) })
     }
 
     @Test fun ownPromptsAreNot() {
@@ -29,7 +34,7 @@ class BuiltInPromptsTest {
         val values = HashMap<String, Any>()
         val prefs = ViskaPrefs(mapPreferences(values))
         prefs.proofreadPrompt = asset("sv")
-        assertEquals(Protocol.MAX_PROMPT_CHARS, (values["proofread_prompt"] as String).length)
+        assertEquals(asset("sv").trim().length, (values["proofread_prompt"] as String).trim().length)
         assertEquals("", prefs.proofreadPrompt)
         assertFalse(values.containsKey("proofread_prompt"))
         assertEquals(null, prefs.sessionConfig().proofreadPrompt)

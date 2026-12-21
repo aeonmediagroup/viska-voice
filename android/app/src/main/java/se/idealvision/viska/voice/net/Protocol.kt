@@ -52,27 +52,47 @@ object Protocol {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Longest custom proofreading prompt a host accepts (HOST_PROTOCOL "prompt"). */
-    const val MAX_PROMPT_CHARS = 4000
+    /** Longest custom proofreading prompt the app stores and sends (HOST_PROTOCOL "prompt"). */
+    const val MAX_PROMPT_CHARS = 16_000
+
+    /**
+     * Limit of a host that does not advertise `max_prompt_chars` in /health. Such a host answers
+     * bad_request to anything longer.
+     */
+    const val LEGACY_MAX_PROMPT_CHARS = 4_000
+
+    /** A host refuses a longer text message (UTF-8 bytes). */
+    const val MAX_TEXT_MESSAGE_BYTES = 32_768
+
+    /** Length of a prompt as the host counts it: code points. */
+    fun promptLength(prompt: String): Int = prompt.codePointCount(0, prompt.length)
 
     /**
      * [prompt] replaces the host's proofreading instructions for this dictation. Hosts
-     * that do not know the field ignore it; blank prompts are not sent.
+     * that do not know the field ignore it; blank prompts are not sent. A prompt longer than
+     * [maxPromptChars] (the host's limit), or one that would make the message too big, is left
+     * out so that the host uses its own instead of refusing the dictation.
      */
     fun encodeStart(
         lang: String, proofread: ProofreadMode, sampleRate: Int = SAMPLE_RATE,
         model: String? = null, prompt: String? = null, progressive: Boolean = false, codec: String? = null,
-    ): String =
-        buildJsonObject {
+        maxPromptChars: Int = LEGACY_MAX_PROMPT_CHARS,
+    ): String {
+        fun message(own: String?) = buildJsonObject {
             put("type", "start")
             put("lang", lang)
             put("proofread", proofread.wire)
             put("sample_rate", sampleRate)
             if (model != null) put("model", model)
-            if (!prompt.isNullOrBlank()) put("prompt", prompt.trim().take(MAX_PROMPT_CHARS))
+            if (own != null) put("prompt", own)
             if (progressive) put("progressive", true)
             if (codec == "opus") put("codec", codec)
         }.toString()
+        val limit = minOf(maxPromptChars, MAX_PROMPT_CHARS)
+        val own = prompt?.trim()?.takeIf { it.isNotEmpty() && promptLength(it) <= limit }
+        val full = message(own)
+        return if (own != null && full.toByteArray(Charsets.UTF_8).size > MAX_TEXT_MESSAGE_BYTES) message(null) else full
+    }
 
     /** [proofread] and [lang], when given, override the values from the start message. */
     fun encodeEnd(proofread: ProofreadMode? = null, lang: String? = null): String =

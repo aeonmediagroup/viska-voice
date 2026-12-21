@@ -31,9 +31,20 @@ class ProtocolTest {
         assertTrue(s.endsWith(""","prompt":"Skriv kort."}"""))
         assertFalse(Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "   ").contains("prompt"))
         assertFalse(Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = null).contains("prompt"))
-        val long = Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "x".repeat(5000))
-        assertTrue(long.contains("x".repeat(Protocol.MAX_PROMPT_CHARS) + "\""))
-        assertFalse(long.contains("x".repeat(Protocol.MAX_PROMPT_CHARS + 1)))
+        // Over the server's limit the prompt is left out, never cut.
+        fun start(prompt: String, limit: Int) =
+            Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = prompt, maxPromptChars = limit)
+        assertTrue(Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "x".repeat(4000)).contains("prompt"))
+        assertFalse(Protocol.encodeStart("sv", ProofreadMode.INTUITIVE, prompt = "x".repeat(4001)).contains("prompt"))
+        assertTrue(start("x".repeat(16_000), 16_000).contains("x".repeat(16_000) + "\""))
+        assertFalse(start("x".repeat(16_001), 100_000).contains("prompt"))
+        assertFalse(start("x".repeat(101), 100).contains("prompt"))
+        // Characters are counted as the server counts them (code points).
+        assertTrue(start("\uD83D\uDE00".repeat(100), 100).contains("prompt"))
+        // A message over 32768 bytes is refused by the server: the prompt stays home.
+        val wide = start("€".repeat(11_000), 16_000)
+        assertFalse(wide.contains("prompt"))
+        assertTrue(start("å".repeat(16_000), 16_000).toByteArray().size <= Protocol.MAX_TEXT_MESSAGE_BYTES)
     }
 
     @Test fun encodeEndCancel() {

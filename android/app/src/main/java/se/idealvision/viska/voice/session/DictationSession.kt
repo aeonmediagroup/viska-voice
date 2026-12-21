@@ -94,6 +94,8 @@ class DictationSession(
     private val localSpeech: LocalSpeech? = null,
     private val localAvailable: (SessionConfig) -> Boolean = { false },
     private val cloudProofreader: CloudProofreader? = null,
+    /** The longest prompt a server accepts; only asked for a prompt longer than older servers take. */
+    private val promptLimit: suspend (ServerConfig) -> Int = { Protocol.LEGACY_MAX_PROMPT_CHARS },
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -154,6 +156,8 @@ class DictationSession(
     private var detector = SilenceDetector(0)
     private var maxBytes = DictationLimits.maxBytes(DictationLimits.HOST_LIMIT_SECONDS)
     private var timeoutJob: Job? = null
+    private var limitJob: Job? = null
+    private var serverPromptLimit = Protocol.LEGACY_MAX_PROMPT_CHARS
     private var startAckJob: Job? = null
     private var pumpJob: Job? = null
     private var lastQueued = Long.MAX_VALUE
@@ -396,6 +400,7 @@ class DictationSession(
         timeoutJob?.cancel(); timeoutJob = null
         startAckJob?.cancel(); startAckJob = null
         pumpJob?.cancel(); pumpJob = null
+        limitJob?.cancel(); limitJob = null
         conn?.let { if (graceful) it.close() else it.abort() }
         conn = null
         open = false
@@ -418,6 +423,25 @@ class DictationSession(
             failAttemptLocked(UiText.Res(R.string.server_missing_token), auth = true)
             return
         }
+        serverPromptLimit = Protocol.LEGACY_MAX_PROMPT_CHARS
+        val prompt = cfg.proofreadPrompt?.trim()
+        if (prompt == null || Protocol.promptLength(prompt) <= Protocol.LEGACY_MAX_PROMPT_CHARS) {
+            openLocked(server, url)
+            return
+        }
+        // A long prompt: learn what this server takes before `start`. Audio is buffered meanwhile.
+        limitJob = scope.launch {
+            val limit = try { promptLimit(server) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { Protocol.LEGACY_MAX_PROMPT_CHARS }
+            synchronized(lock) {
+                if (myGen == gen) { serverPromptLimit = limit; openLocked(server, url) }
+            }
+        }
+    }
+
+    private fun openLocked(server: ServerConfig, url: String) {
+        val myGen = gen
         val listener = object : TransportListener {
             override fun onOpen() = synchronized(lock) { if (myGen == gen) onOpenLocked() }
             override fun onText(text: String) = synchronized(lock) { if (myGen == gen) onTextLocked(text) }
@@ -448,7 +472,8 @@ class DictationSession(
         _conn.value = ConnState.Connected(chain[chainIndex])
         // A fallback server's features are unknown: plain PCM16, no progressive mode.
         val start = Protocol.encodeStart(cfg.lang, cfg.proofread, prompt = cfg.proofreadPrompt,
-            progressive = cfg.progressive && chainIndex == 0, codec = wireCodecLocked())
+            progressive = cfg.progressive && chainIndex == 0, codec = wireCodecLocked(),
+            maxPromptChars = serverPromptLimit)
         if (!c.sendText(start)) {
             failAttemptLocked(UiText.Res(R.string.cannot_send_audio))
             return

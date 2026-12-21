@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,6 +26,8 @@ data class HealthResult(
     val proofreadReason: String? = null,
     val error: UiText? = null,
     val features: Set<String> = emptySet(),
+    /** Longest client proofreading prompt the host accepts. */
+    val maxPromptChars: Int = Protocol.LEGACY_MAX_PROMPT_CHARS,
 )
 
 /** What a host reports on GET /v1/models: model per language and the models currently loaded. */
@@ -101,6 +104,8 @@ class HealthChecker(
                 device = o["device"]?.jsonPrimitive?.contentOrNull,
                 proofread = o["proofread"]?.jsonPrimitive?.booleanOrNull,
                 proofreadReason = (o["proofread_reason"] as? JsonPrimitive)?.contentOrNull,
+                maxPromptChars = (o["max_prompt_chars"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+                    ?.takeIf { it > 0 } ?: Protocol.LEGACY_MAX_PROMPT_CHARS,
             )
         } catch (e: Exception) {
             HealthResult(false, rtt, error = UiText.Res(R.string.invalid_response))

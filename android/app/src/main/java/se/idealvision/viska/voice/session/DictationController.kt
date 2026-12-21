@@ -45,7 +45,8 @@ class DictationController(
         localAvailable = { cfg ->
             modelStore.pathFor(cfg.localModelId) != null && modelStore.pathFor("silero-vad-v6.2.0") != null
         },
-        cloudProofreader = OllamaCloud(app))
+        cloudProofreader = OllamaCloud(app),
+        promptLimit = { server -> HealthChecker().check(server.url, server.pin).maxPromptChars })
     private var recorder: Recorder? = null
     private var recordingOwner: Any? = null
     private var lastRecorder: Recorder? = null

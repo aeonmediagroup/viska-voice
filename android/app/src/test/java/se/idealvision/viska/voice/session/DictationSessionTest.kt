@@ -776,6 +776,30 @@ class DictationSessionTest {
         assertEquals(2, ft.conns.size)
     }
 
+    @Test fun aLongPromptIsOnlySentToAServerThatTakesIt() {
+        val s = DictationSession(ft, scope, autoRecover = false,
+            promptLimit = { if (it.url == srvA.url) 16_000 else 4_000 })
+        val long = "x".repeat(10_000)
+        s.start(chainCfg.copy(server = srvA, fallbackServers = listOf(srvB), proofreadPrompt = long))
+        waitFor { ft.conns.size == 1 }
+        ft.conns[0].listener.onOpen()
+        assertTrue(ft.conns[0].texts.single().contains(long))
+        ft.conns[0].listener.onFailure(offline)
+        waitFor { ft.conns.size == 2 }
+        ft.conns[1].listener.onOpen()
+        assertFalse(ft.conns[1].texts.first().contains("prompt"))
+    }
+
+    @Test fun cancelWhileAskingForThePromptLimitOpensNothing() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Int>()
+        val s = DictationSession(ft, scope, promptLimit = { gate.await() })
+        s.start(cfg.copy(proofreadPrompt = "x".repeat(10_000)))
+        s.cancel()
+        gate.complete(16_000)
+        Thread.sleep(100)
+        assertTrue(ft.conns.isEmpty())
+    }
+
     @Test fun unauthorizedActiveServerDoesNotStopTheChain() {
         val s = session()
         s.start(chainCfg); s.onAudio(frame())
