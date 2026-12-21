@@ -129,9 +129,17 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = ProofreadMode.fromWire(sp.getString(K_PROOF, ProofreadMode.INTUITIVE.wire))
         set(v) = sp.edit().putString(K_PROOF, v.wire).apply()
 
-    /** Custom proofreading prompt sent to the host; empty = the host's default prompt. */
+    /**
+     * Custom proofreading prompt sent to the host; empty = the host's default prompt. A saved copy of a
+     * standard prompt (see [BuiltInPrompts]) is removed when read.
+     */
     var proofreadPrompt: String
-        get() = sp.getString(K_PROMPT, "") ?: ""
+        get() {
+            val saved = sp.getString(K_PROMPT, "") ?: ""
+            if (saved.isEmpty() || !BuiltInPrompts.isBuiltIn(saved)) return saved
+            sp.edit().remove(K_PROMPT).apply()
+            return ""
+        }
         set(v) = sp.edit().putString(K_PROMPT, v.take(Protocol.MAX_PROMPT_CHARS)).apply()
 
     var progressive: Boolean
