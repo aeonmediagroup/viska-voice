@@ -48,6 +48,7 @@ import se.idealvision.viska.voice.service.ServiceHost
 import se.idealvision.viska.voice.session.DictationRuntime
 import se.idealvision.viska.voice.session.DictationSession
 import se.idealvision.viska.voice.session.HostSelector
+import se.idealvision.viska.voice.session.RetryingHost
 import se.idealvision.viska.voice.session.FieldTarget
 import se.idealvision.viska.voice.session.ResultSink
 import se.idealvision.viska.voice.session.SessionState
@@ -78,6 +79,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     private val passwordBlocked = MutableStateFlow(false)
     private lateinit var imeHosts: ImeHosts
     private lateinit var selector: HostSelector
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Where a finished dictation goes when the IME is bound to the field it was started in. */
     private val sink = object : ResultSink {
@@ -113,7 +115,10 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
         imeHosts = ImeHosts(this, runtime)
         // a) foreground service, b) startForeground on this IME, c) record right here (see HostSelection.kt).
         selector = HostSelector(
-            listOf(ServiceHost(applicationContext, runtime.handshake), imeHosts.imeForeground, imeHosts.direct),
+            listOf(
+                RetryingHost(ServiceHost(applicationContext, runtime.handshake), { ms, run -> handler.postDelayed(run, ms) }),
+                imeHosts.imeForeground, imeHosts.direct,
+            ),
             runtime.hostMemory, AppDiagnostics.deviceInfo(this), runtime.diagnostics,
         )
     }
@@ -206,7 +211,8 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
      *
      * Android only gives a foreground service the microphone when the app has a visible window at that
      * moment. onStartInputView comes before the window's first frame, so a service started from there was
-     * refused, and the recording then ended as soon as the keyboard was closed.
+     * refused, and the recording then ended as soon as the keyboard was closed. [RetryingHost] covers the
+     * short time the system needs after the frame.
      */
     private fun whenPanelOnScreen(start: () -> Unit) {
         val decor = window?.window?.decorView
@@ -292,7 +298,7 @@ class VoiceImeService : InputMethodService(), LifecycleOwner, ViewModelStoreOwne
     }
 }
 
-private const val PANEL_SHOWN_MS = 120L
+private const val PANEL_SHOWN_MS = 60L
 private const val PANEL_TIMEOUT_MS = 700L
 
 @androidx.compose.runtime.Composable

@@ -118,4 +118,35 @@ class HostSelectorTest {
         assertNull(sink.entries.single().chosen)
         assertNull(memory.remembered)
     }
+
+    @Test fun aRefusedMicrophoneIsAskedForAgainUntilTheWindowIsVisible() {
+        var calls = 0
+        val inner = object : DictationHost {
+            override val path = HostPath.SERVICE_FGS
+            override fun start(lang: String, done: (Throwable?) -> Unit) {
+                calls++
+                if (calls == 2) throw SecurityException("too early")
+                done(if (calls < 4) SecurityException("too early") else null)
+            }
+        }
+        val waits = ArrayList<Long>()
+        val results = ArrayList<Throwable?>()
+        RetryingHost(inner, { ms, run -> waits += ms; run() }).start("sv") { results += it }
+        assertEquals(4, calls)
+        assertEquals(listOf(150L, 150L, 150L), waits)
+        assertEquals(listOf<Throwable?>(null), results)
+    }
+
+    @Test fun retryingGivesUpAndNeverRepeatsOtherFailures() {
+        val later: (Long, () -> Unit) -> Unit = { _, run -> run() }
+        val refused = FakeHost(HostPath.SERVICE_FGS, SecurityException("no"))
+        val results = ArrayList<Throwable?>()
+        RetryingHost(refused, later, attempts = 3).start("sv") { results += it }
+        assertEquals(3, refused.started)
+        assertEquals("no", results.single()?.message)
+        val broken = FakeHost(HostPath.SERVICE_FGS, IllegalStateException("broken"))
+        RetryingHost(broken, later).start("sv") { results += it }
+        assertEquals(1, broken.started)
+        assertEquals("broken", results.last()?.message)
+    }
 }

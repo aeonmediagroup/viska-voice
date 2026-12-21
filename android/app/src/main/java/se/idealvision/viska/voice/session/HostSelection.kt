@@ -33,6 +33,32 @@ interface DictationHost {
     fun start(lang: String, done: (Throwable?) -> Unit)
 }
 
+/**
+ * Asks [inner] again a few times when the system refuses the microphone.
+ *
+ * Android allows a microphone service only once it has registered the app's window as visible, which
+ * happens at some point after the keyboard's first frame. There is no signal for it, so a refusal right
+ * after the keyboard opened only means "too early". Any other failure is final at once.
+ */
+class RetryingHost(
+    private val inner: DictationHost,
+    private val later: (Long, () -> Unit) -> Unit,
+    private val attempts: Int = 8,
+    private val stepMs: Long = 150,
+) : DictationHost {
+    override val path get() = inner.path
+
+    override fun start(lang: String, done: (Throwable?) -> Unit) = attempt(1, lang, done)
+
+    private fun attempt(n: Int, lang: String, done: (Throwable?) -> Unit) {
+        val report: (Throwable?) -> Unit = { error ->
+            if (error is SecurityException && n < attempts) later(stepMs) { attempt(n + 1, lang, done) }
+            else done(error)
+        }
+        try { inner.start(lang, report) } catch (e: Exception) { report(e) }
+    }
+}
+
 /** What worked in this process. Lives as long as the process, so it is retried after an update or restart. */
 class HostMemory {
     @Volatile var remembered: HostPath? = null
