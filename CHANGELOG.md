@@ -5,8 +5,16 @@
 ### Changed
 
 - **0.9.4:** New standard prompts for proofreading on the phone; a saved copy of an earlier
-  standard prompt is cleared. Recent segments are now off until you turn them on. Parentheses you
-  dictate are kept by on-device transcription, and audio is dropped as soon as nothing can use it.
+  standard prompt is cleared.
+- **0.9.4:** Recent segments are kept in memory only. Turn on the new "Keep after restart" setting
+  to also save them, encrypted, on the phone; without it the file saved by an earlier version is
+  deleted.
+- **0.9.4:** Your own proofreading prompt can be up to 16,000 characters. A server that accepts
+  less is not sent it and uses its own prompt.
+- **0.9.4:** If the server rejects the token and there is a speech model on the phone, the
+  recording is kept and you can transcribe it there, as when the server does not answer.
+- **0.9.4:** Parentheses you dictate are kept by on-device transcription, and audio is dropped as
+  soon as nothing can use it.
 
 - The app now targets Android 16 (API 36) and is built with Android Gradle Plugin 8.11.1, as Google
   Play requires for new apps. Screens draw edge-to-edge with proper system-bar insets, and the

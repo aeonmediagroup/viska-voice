@@ -82,7 +82,10 @@ is on (it is by default), the next server in your list is tried.
   with your own Ollama Cloud key: then the text, never the audio, is sent to Ollama Cloud, which
   does not store it.
 - There is no telemetry or analytics, and no accounts.
-- Dictations are not saved on the phone unless you turn on "Keep recent segments".
+- Audio is held in memory only until it has become text. If the server cannot be reached or rejects
+  the token and a speech model is on the phone, you can transcribe the recording there.
+- Dictations are not saved on the phone unless you turn on "Keep after restart". The list of recent
+  segments is otherwise kept in memory only.
 - Server tokens and keys are stored only on this phone.
 
 The app is in English and Swedish and follows the phone's language. It has a privacy note in Settings and an "About / Licenses" screen.
@@ -138,9 +141,10 @@ only while recording or transcribing, at most 11 minutes).
 ## Custom proofreading prompt
 
 Under "Custom proofreading prompt" you can write your own instructions for intuitive proofreading, up
-to 4,000 characters. They are sent with every dictation and replace the host's prompt when the
+to 16,000 characters. They are sent with every dictation and replace the host's prompt when the
 host supports it (Viska Desktop 0.7.2 and Viska Server 0.2 or later). Leave the field empty to
-use the host's own prompt. Older hosts ignore the field.
+use the host's own prompt. Older hosts ignore the field. A host that accepts shorter prompts than
+yours (4,000 characters if it does not say) is not sent it and uses its own.
 
 ## Build from source
 
