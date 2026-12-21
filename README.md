@@ -82,6 +82,7 @@ is on (it is by default), the next server in your list is tried.
   with your own Ollama Cloud key: then the text, never the audio, is sent to Ollama Cloud, which
   does not store it.
 - There is no telemetry or analytics, and no accounts.
+- Dictations are not saved on the phone unless you turn on "Keep recent segments".
 - Server tokens and keys are stored only on this phone.
 
 The app is in English and Swedish and follows the phone's language. It has a privacy note in Settings and an "About / Licenses" screen.
