@@ -75,6 +75,18 @@ class LocalFoundationTest {
         assertTrue(f.dropEdgeHallucinations(listOf(s("Thanks for watching!"))).isEmpty())
         assertEquals("Hej världen", f.stripNonSpeech("[MUSIC] Hej (skratt) världen ♪ <|nospeech|>"))
     }
+    @Test fun dictatedParenthesesStay() {
+        val f = filter()
+        val dictated = "Skicka bilagan (den från i går) till Anna [utkast]."
+        assertEquals(dictated, f.clean(listOf(s(dictated))).text)
+        for (note in listOf("music", "Musik", "applause", "APPLÅDER", "laughter", "skratt", "silence",
+            "tystnad", "noise", "brus", "BLANK_AUDIO", "inaudible", "Ohörbart")) {
+            assertEquals(note, "Hej då", f.stripNonSpeech("Hej ($note) då [$note]"))
+        }
+        assertEquals("Hej. Vi ses.", f.clean(listOf(s("Hej."), s(" (dörren stängs). "), s("[typing]"), s("Vi ses."))).text)
+        assertEquals("(se bilaga)", f.clean(listOf(s("(se"), s("bilaga)"))).text)
+        assertEquals("(a) eller (b)", f.stripNonSpeech("(a) eller (b)"))
+    }
     @Test fun trimKeepsInternalPausesAndMargin() {
         val samples = FloatArray(16000 * 5)
         val clipped = SpeechTrimmer.trim(samples) { floatArrayOf(1f,1.5f, 3f,3.5f) }!!

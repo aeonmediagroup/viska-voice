@@ -14,10 +14,22 @@ class TextCleanup private constructor(private val patterns: List<Regex>) {
             return TextCleanup((0 until array.length()).map { Regex(array.getString(it), RegexOption.IGNORE_CASE) })
         }
     }
-    private val nonSpeech = Regex("\\[[^]]*]|\\([^)]*\\)|<\\|[^|>]*\\|>|[♪♫]+")
+    // Only known annotations are removed from brackets: a parenthesis the user dictated stays.
+    private val tokens = Regex("<\\|[^|>]*\\|>|[♪♫]+")
+    private val annotationWords =
+        "music|musik|applause|applåder|laughter|skratt|silence|tystnad|noise|brus|blank_audio|inaudible|ohörbart"
+    private val annotation = Regex(
+        "\\(\\s*(?:$annotationWords)\\s*\\)|\\[\\s*(?:$annotationWords)\\s*]", RegexOption.IGNORE_CASE)
+    /** A segment that is nothing but one bracket is an annotation too. */
+    private val onlyBracket = Regex("\\([^()]*\\)|\\[[^\\[\\]]*]")
     private val edgePunctuation = " \t\n.,!?…:;\"'«»”“-–—"
     private val sentenceBreak = Regex("(?<=[.!?…])\\s+")
-    fun stripNonSpeech(text: String): String = text.replace(nonSpeech, " ").trim().replace(Regex("\\s+"), " ")
+    /** [text] is one Whisper segment (or a sentence of one). */
+    fun stripNonSpeech(text: String): String {
+        val cleaned = collapse(text.replace(tokens, " ").replace(annotation, " "))
+        return if (onlyBracket.matches(cleaned.trim(*edgePunctuation.toCharArray()))) "" else cleaned
+    }
+    private fun collapse(text: String): String = text.trim().replace(Regex("\\s+"), " ")
     fun isEdgeHallucination(text: String): Boolean {
         val stripped = stripNonSpeech(text).trim(*edgePunctuation.toCharArray())
         return stripped.isNotEmpty() && patterns.any { it.matches(stripped) }
@@ -45,6 +57,7 @@ class TextCleanup private constructor(private val patterns: List<Regex>) {
     }
     fun clean(segments: List<LocalSegment>): LocalResult {
         val kept = dropEdgeHallucinations(segments)
-        return LocalResult(stripNonSpeech(kept.joinToString(" ") { it.text }), kept)
+        // Segment by segment: the whole-bracket rule must not apply to the joined text.
+        return LocalResult(collapse(kept.joinToString(" ") { stripNonSpeech(it.text) }), kept)
     }
 }
