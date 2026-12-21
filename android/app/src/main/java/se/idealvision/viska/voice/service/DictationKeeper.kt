@@ -108,9 +108,10 @@ class DictationKeeper(
             }
             is SessionState.Error -> {
                 releaseAll()
-                if (s.retryable) {
-                    // Keep the audio and the process alive so "Try again" works from the panel (and the notification).
-                    if (ongoingNotification) DictationNotifications.update(ctx, DictationNotifications.error(ctx, s.message.resolve(ctx), true))
+                if (s.holdsAudio) {
+                    // Keep the audio and the process alive so "Try again" (also in the notification) or
+                    // "Transcribe on this phone" works from the panel, and the result can be delivered.
+                    if (ongoingNotification) DictationNotifications.update(ctx, DictationNotifications.error(ctx, s.message.resolve(ctx), s.retryable))
                 } else {
                     controller.end()
                     if (DictationNotifications.canNotify(ctx)) DictationNotifications.postResult(ctx, s.message.resolve(ctx))

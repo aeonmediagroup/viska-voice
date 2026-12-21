@@ -182,6 +182,11 @@ class DictationCoordinatorTest {
         assertEquals(2, starts)
     }
 
+    @Test fun errorThatHoldsAudioForThePhoneIsKeptWhenPanelIsReshown() {
+        state.value = SessionState.Error(UiText.Res(R.string.invalid_token_401_capital), retryable = false, holdsAudio = true)
+        assertFalse(co.onPanelShown(fieldA) {})
+    }
+
     @Test fun retryableErrorIsKeptWhenPanelIsReshown() {
         state.value = SessionState.Error(UiText.Res(R.string.update_network_error), retryable = true)
         assertFalse(co.onPanelShown(fieldA) {})

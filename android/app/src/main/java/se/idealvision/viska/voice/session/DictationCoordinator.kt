@@ -58,7 +58,7 @@ class DictationCoordinator(
     fun isActive(): Boolean = pendingStart || state.value.let {
         when (it) {
             SessionState.Idle -> false
-            is SessionState.Error -> it.retryable
+            is SessionState.Error -> it.holdsAudio
             else -> true
         }
     }

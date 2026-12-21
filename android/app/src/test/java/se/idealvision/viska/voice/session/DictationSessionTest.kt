@@ -818,7 +818,7 @@ class DictationSessionTest {
         assertEquals(2, ft.conns.size)
     }
 
-    @Test fun whenEveryServerAnswers401TheTokenErrorIsShownWithoutLocalFallback() {
+    @Test fun whenEveryServerAnswers401TheTokenErrorIsShownWithThePhoneAsFallback() {
         val s = DictationSession(ft, scope, connectTimeoutMs = 3000, autoRecover = true, autoRetryDelayMs = 0,
             localSpeech = LocalSpeech { _, _, _ -> "x" }, localAvailable = { true })
         s.start(chainCfg); s.onAudio(frame()); ft.conns[0].listener.onOpen(); s.stop()
@@ -829,7 +829,7 @@ class DictationSessionTest {
         val e = s.state.value as SessionState.Error
         assertEquals(unauthorized, e.message)
         assertFalse(e.retryable)
-        assertFalse(s.canTranscribeOnDevice.value)
+        assertTrue(s.canTranscribeOnDevice.value)
         assertEquals(3, ft.conns.size) // no automatic resend on a bad token
     }
 

@@ -166,14 +166,76 @@ class LocalSessionTest {
         assertEquals(0L, device.bufferedBytes)
     }
 
-    @Test fun invalidTokenDoesNotOfferDeviceFallback() {
+    private fun tokenConfig() = SessionConfig(ServerConfig("host", "wss://host.example", "token"),
+        silenceSeconds = 0.0, proofread = ProofreadMode.OFF)
+
+    @Test fun invalidTokenKeepsTheAudioForThePhone() {
         val transport = FakeTransport()
-        val s = DictationSession(transport, scope, autoRecover = false,
-            localSpeech = LocalSpeech { _, _, _ -> "hej" }, localAvailable = { true })
-        s.start(SessionConfig(ServerConfig("host", "wss://host.example", "token"), silenceSeconds = 0.0))
+        val s = DictationSession(transport, scope,
+            localSpeech = LocalSpeech { pcm, _, _ -> assertEquals(3200, pcm.size); "hej" }, localAvailable = { true })
+        s.start(tokenConfig())
+        s.onAudio(ByteArray(3200))
+        // Like an unreachable server: the recording goes on and the error comes on stop.
+        transport.conns.single().listener.onFailure(UiText.Res(R.string.invalid_token_401_capital))
+        assertEquals(SessionState.Recording, s.state.value)
+        s.onAudio(ByteArray(3200)); s.stop()
+        val error = s.state.value as SessionState.Error
+        assertEquals(UiText.Res(R.string.invalid_token_401_capital), error.message)
+        assertFalse(error.retryable)
+        assertTrue(error.holdsAudio)
+        assertTrue(s.canTranscribeOnDevice.value)
+        assertEquals(6400L, s.bufferedBytes)
+        s.transcribeOnDevice()
+        val result = awaitDone(s).result
+        assertEquals("hej", result.text)
+        assertEquals(UiText.Res(R.string.device_fallback_token), result.notice)
+        assertEquals(0L, s.bufferedBytes)
+        assertEquals(1, transport.conns.size)
+    }
+
+    @Test fun dismissingOrStartingAgainAfterAnInvalidTokenDropsTheAudio() {
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, localSpeech = LocalSpeech { _, _, _ -> "hej" }, localAvailable = { true })
+        fun fail() {
+            s.start(tokenConfig())
+            s.onAudio(ByteArray(3200)); s.stop()
+            transport.conns.last().listener.onFailure(UiText.Res(R.string.invalid_token_401_capital))
+            assertEquals(3200L, s.bufferedBytes)
+        }
+        fail(); s.cancel(); assertEquals(0L, s.bufferedBytes)
+        fail(); s.reset(); assertEquals(0L, s.bufferedBytes)
+        fail(); s.start(tokenConfig()); assertEquals(0L, s.bufferedBytes)
+    }
+
+    @Test fun invalidTokenWithoutAPhoneModelEndsAtOnceAndDropsTheAudio() {
+        val transport = FakeTransport()
+        val s = DictationSession(transport, scope, localSpeech = LocalSpeech { _, _, _ -> "hej" })
+        s.start(tokenConfig())
+        s.onAudio(ByteArray(3200))
+        transport.conns.single().listener.onFailure(UiText.Res(R.string.invalid_token_401_capital))
+        val error = s.state.value as SessionState.Error
+        assertFalse(error.retryable)
+        assertFalse(error.holdsAudio)
+        assertFalse(s.canTranscribeOnDevice.value)
+        assertEquals(0L, s.bufferedBytes)
+    }
+
+    @Test fun failedPhoneTranscriptionAfterAnInvalidTokenKeepsTheAudio() {
+        val transport = FakeTransport()
+        var fail = true
+        val s = DictationSession(transport, scope,
+            localSpeech = LocalSpeech { _, _, _ -> if (fail) error("no model") else "hej" }, localAvailable = { true })
+        s.start(tokenConfig())
         s.onAudio(ByteArray(3200)); s.stop()
         transport.conns.single().listener.onFailure(UiText.Res(R.string.invalid_token_401_capital))
-        assertFalse(s.canTranscribeOnDevice.value)
-        assertTrue(s.state.value is SessionState.Error)
+        s.transcribeOnDevice()
+        repeat(200) { if (!s.canTranscribeOnDevice.value) Thread.sleep(10) }
+        val error = s.state.value as SessionState.Error
+        assertFalse(error.retryable)
+        assertTrue(error.holdsAudio)
+        assertEquals(3200L, s.bufferedBytes)
+        fail = false
+        s.transcribeOnDevice()
+        assertEquals("hej", awaitDone(s).result.text)
     }
 }

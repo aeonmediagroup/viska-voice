@@ -64,7 +64,11 @@ sealed interface SessionState {
     data object Recording : SessionState
     data object Transcribing : SessionState
     data class Done(val result: DictationResult) : SessionState
-    data class Error(val message: UiText, val retryable: Boolean) : SessionState
+    /**
+     * [holdsAudio]: the utterance is still here, to resend ([retryable]) or to transcribe on the phone
+     * (after a rejected token only the latter).
+     */
+    data class Error(val message: UiText, val retryable: Boolean, val holdsAudio: Boolean = retryable) : SessionState
 }
 
 sealed interface ConnState {
@@ -704,11 +708,10 @@ class DictationSession(
         if (chain.isNotEmpty() && authFailedIndexes.size >= chain.size) authenticationFailed = true
         allFailed = true
         _conn.value = ConnState.Failed(reason)
-        // Keep recording locally; surface the error only on stop.
-        if (authenticationFailed) {
-            // An invalid server token is a configuration error, never offer local fallback.
-            finalErrorLocked()
-        } else if (ended) giveUpLocked()
+        // Keep recording locally; surface the error only on stop. A rejected token is final at once
+        // unless the phone can turn the rest of the utterance into text.
+        if (authenticationFailed && !phoneCanTranscribeLocked()) finalErrorLocked()
+        else if (ended) giveUpLocked()
     }
 
     /** The selected server failed after stop: resend the whole utterance ONCE (4G blip), then surface the error. */
@@ -735,27 +738,31 @@ class DictationSession(
             try { encoder?.finish()?.takeIf { it.isNotEmpty() }?.let { chunks.add(it) } } catch (_: Exception) {}
         }
         releaseEncoderLocked()
+        val retryable = !authenticationFailed && invalidConfig(cfg) == null
+        val onPhone = bytes > 0 && phoneCanTranscribeLocked()
         _state.value = SessionState.Error(
             if (authenticationFailed) lastError ?: UiText.Res(R.string.invalid_token_401_capital)
                 else UiText.Res(R.string.cannot_reach_server, listOf(lastError ?: UiText.Res(R.string.unknown_error))),
-            !authenticationFailed && invalidConfig(cfg) == null,
+            retryable, retryable || onPhone,
         )
         offerFallbackLocked()
-        val s = _state.value
-        if (s is SessionState.Error && !s.retryable && !_canTranscribeOnDevice.value) dropAudioLocked()
+        if (!retryable && !onPhone) dropAudioLocked()
     }
 
+    private fun phoneCanTranscribeLocked() = localSpeech != null && localAvailable(cfg)
+
     private fun offerFallbackLocked() {
-        _canTranscribeOnDevice.value = !authenticationFailed && bytes > 0 && localSpeech != null && localAvailable(cfg)
+        _canTranscribeOnDevice.value = bytes > 0 && phoneCanTranscribeLocked()
         if (_canTranscribeOnDevice.value && cfg.deviceFallbackAuto) transcribeOnDevice()
     }
 
-    /** Called only after the server has finally failed; never on a bad token. */
+    /** Called only after the server has finally failed (not answering, or rejecting the token). */
     fun transcribeOnDevice(): Unit = synchronized(lock) {
         if (!_canTranscribeOnDevice.value || _state.value !is SessionState.Error) return
         _canTranscribeOnDevice.value = false
         val audio = toShorts(concatPcmLocked())
         val fallbackConfig = cfg
+        val tokenRejected = authenticationFailed
         _state.value = SessionState.Transcribing
         val generation = gen
         localJob = scope.launch {
@@ -766,12 +773,17 @@ class DictationSession(
                 val result = proofreadLocal(text, fallbackConfig)
                 synchronized(lock) {
                     if (gen == generation && _state.value == SessionState.Transcribing)
-                        completeLocalLocked(result.copy(notice = result.notice ?: UiText.Res(R.string.device_fallback_used)))
+                        completeLocalLocked(result.copy(notice = result.notice ?: UiText.Res(
+                            if (tokenRejected) R.string.device_fallback_token else R.string.device_fallback_used)))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { synchronized(lock) {
-                // The phone could not transcribe: keep the audio so a server can still be tried.
-                if (gen == generation) _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), true)
+                // The phone could not transcribe: keep the audio so a server can still be tried, or, after
+                // a rejected token (resending would not help), the phone once more.
+                if (gen == generation) {
+                    _canTranscribeOnDevice.value = tokenRejected
+                    _state.value = SessionState.Error(UiText.Res(R.string.local_model_missing), !tokenRejected, true)
+                }
             } }
         }
     }
