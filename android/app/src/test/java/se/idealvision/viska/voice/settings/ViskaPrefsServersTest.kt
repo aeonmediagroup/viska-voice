@@ -93,29 +93,7 @@ class ViskaPrefsServersTest {
     /** In-memory SharedPreferences for unit tests without an Android runtime. */
     private fun stored(): Pair<MutableMap<String, Any>, SharedPreferences> {
         val values = mutableMapOf<String, Any>()
-        val editor = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
-            when (method.name) {
-                "putString", "putInt", "putFloat", "putBoolean", "putLong" -> {
-                    if (args!![1] == null) values.remove(args[0] as String) else values[args[0] as String] = args[1]
-                    proxy
-                }
-                "remove" -> { values.remove(args!![0] as String); proxy }
-                "clear" -> { values.clear(); proxy }
-                "commit" -> true
-                "apply" -> null
-                else -> error("Unexpected editor call ${method.name}")
-            }
-        } as SharedPreferences.Editor
-        val prefs = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
-            when (method.name) {
-                "getString", "getInt", "getFloat", "getBoolean", "getLong" -> values[args!![0] as String] ?: args[1]
-                "contains" -> values.containsKey(args!![0])
-                "getAll" -> values.toMap()
-                "edit" -> editor
-                else -> error("Unexpected preference call ${method.name}")
-            }
-        } as SharedPreferences
-        return values to prefs
+        return values to mapPreferences(values)
     }
 
     @Test fun migratesGlobalTokenToEmptyTokensNormalizesAddressesAndIsIdempotent() {
@@ -218,7 +196,8 @@ class ViskaPrefsServersTest {
     @Test fun recentSegmentSettingsHaveDefaultsAndTheLimitIsClamped() {
         val (_, store) = stored()
         val prefs = ViskaPrefs(store)
-        assertTrue(prefs.recentSegmentsEnabled)
+        // Nothing is stored on the phone unless the user turns it on.
+        assertFalse(prefs.recentSegmentsEnabled)
         assertEquals(5, prefs.recentSegmentsLimit)
         prefs.recentSegmentsLimit = 0
         assertEquals(1, prefs.recentSegmentsLimit)
@@ -226,7 +205,36 @@ class ViskaPrefsServersTest {
         assertEquals(50, prefs.recentSegmentsLimit)
         prefs.recentSegmentsLimit = 12
         assertEquals(12, prefs.recentSegmentsLimit)
+        prefs.recentSegmentsEnabled = true
+        assertTrue(prefs.recentSegmentsEnabled)
         prefs.recentSegmentsEnabled = false
         assertFalse(prefs.recentSegmentsEnabled)
     }
+}
+
+/** A [SharedPreferences] backed by [values]. */
+internal fun mapPreferences(values: MutableMap<String, Any>): SharedPreferences {
+    val editor = Proxy.newProxyInstance(SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
+        when (method.name) {
+            "putString", "putInt", "putFloat", "putBoolean", "putLong" -> {
+                if (args!![1] == null) values.remove(args[0] as String) else values[args[0] as String] = args[1]
+                proxy
+            }
+            "remove" -> { values.remove(args!![0] as String); proxy }
+            "clear" -> { values.clear(); proxy }
+            "commit" -> true
+            "apply" -> null
+            else -> error("Unexpected editor call ${method.name}")
+        }
+    } as SharedPreferences.Editor
+    val prefs = Proxy.newProxyInstance(SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
+        when (method.name) {
+            "getString", "getInt", "getFloat", "getBoolean", "getLong" -> values[args!![0] as String] ?: args[1]
+            "contains" -> values.containsKey(args!![0])
+            "getAll" -> values.toMap()
+            "edit" -> editor
+            else -> error("Unexpected preference call ${method.name}")
+        }
+    } as SharedPreferences
+    return prefs
 }

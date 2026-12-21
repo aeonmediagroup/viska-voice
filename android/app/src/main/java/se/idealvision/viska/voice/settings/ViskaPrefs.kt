@@ -208,9 +208,9 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = sp.getBoolean(K_FALLBACK, true)
         set(v) = sp.edit().putBoolean(K_FALLBACK, v).apply()
 
-    /** Keep the latest dictations, encrypted, on this phone (default on). Turning it off clears them. */
+    /** Keep the latest dictations, encrypted, on this phone (default off, opt-in). Turning it off clears them. */
     var recentSegmentsEnabled: Boolean
-        get() = sp.getBoolean(K_RECENT_ON, true)
+        get() = sp.getBoolean(K_RECENT_ON, false)
         set(v) = sp.edit().putBoolean(K_RECENT_ON, v).apply()
 
     /** How many recent segments to keep, 1..50 (default 5). */

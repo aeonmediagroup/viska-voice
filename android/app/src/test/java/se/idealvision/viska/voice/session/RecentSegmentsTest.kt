@@ -149,4 +149,12 @@ class RecentSegmentsTest {
         assertNotNull(store.bytes)
         assertArrayEquals(store.bytes, box.seal(RecentSegments.encode(r.items())))
     }
+
+    @Test fun leftoverFileIsDeletedAtStartWhenTheFeatureIsOff() {
+        make().record("gammal", "A")
+        assertNotNull(store.bytes)
+        enabled = false
+        make()
+        assertNull(store.bytes)
+    }
 }

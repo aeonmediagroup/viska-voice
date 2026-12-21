@@ -65,6 +65,11 @@ class RecentSegments(
     private var loaded = false
     private val flow = MutableStateFlow<List<RecentSegment>>(emptyList())
 
+    init {
+        // Nothing may stay on disk while the feature is off (it used to be on by default).
+        if (!enabled()) runPersist(Runnable { store.clear() })
+    }
+
     /** Newest first. Collect this from the UI. */
     val segments: StateFlow<List<RecentSegment>> get() { ensureLoaded(); return flow }
 
