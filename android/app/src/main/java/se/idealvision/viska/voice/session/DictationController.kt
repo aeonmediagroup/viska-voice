@@ -34,6 +34,9 @@ class DictationController(
 ) {
     private val app = context.applicationContext
     val prefs = ViskaPrefs(app)
+
+    init { RecentSegments.deleteUnwantedFile(app, prefs) }
+
     val modelStore = se.idealvision.viska.voice.local.ModelDownloads.store(app)
     val session = DictationSession(transport, scope,
         localSpeech = se.idealvision.viska.voice.local.LocalSpeech { pcm, lang, prompt ->

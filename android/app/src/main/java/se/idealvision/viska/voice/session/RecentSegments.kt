@@ -43,9 +43,9 @@ class FileBlobStore(private val file: File) : BlobStore {
 }
 
 /**
- * The latest finished dictations, newest first, kept encrypted in the app's private storage so they
- * survive the process being killed. Never logged, never sent anywhere. Decryption problems give an
- * empty list, not an error.
+ * The latest finished dictations, newest first. They are held in memory only, unless [persist] says
+ * to also keep them encrypted in the app's private storage so they survive the process being killed.
+ * Never logged, never sent anywhere. Decryption problems give an empty list, not an error.
  *
  * The shared instance lives in [DictationRuntime]; use [segments] to observe it. [enabled] and [limit]
  * are read from the settings at every call, and [applySettings] makes a change take effect at once
@@ -60,14 +60,16 @@ class RecentSegments(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Runs a persist task; Android uses a single background thread, tests run it inline. */
     private val runPersist: (Runnable) -> Unit = { it.run() },
+    /** Keep the list on disk so it survives a restart. Off: memory only. */
+    private val persist: () -> Boolean = { false },
 ) {
     private val lock = Any()
     private var loaded = false
     private val flow = MutableStateFlow<List<RecentSegment>>(emptyList())
 
     init {
-        // Nothing may stay on disk while the feature is off (it used to be on by default).
-        if (!enabled()) runPersist(Runnable { store.clear() })
+        // Nothing may stay on disk unless the user asked for it (earlier versions always saved).
+        if (!onDisk()) runPersist(Runnable { store.clear() })
     }
 
     /** Newest first. Collect this from the UI. */
@@ -96,18 +98,26 @@ class RecentSegments(
         runPersist(Runnable { store.clear() })
     }
 
-    /** Call after the settings changed: off clears everything, a lower limit trims at once. */
+    /**
+     * Call after the settings changed: off clears everything, a lower limit trims at once, and "keep after
+     * restart" writes or deletes the file.
+     */
     fun applySettings() = synchronized(lock) {
+        if (!enabled()) { clear(); return@synchronized }
         ensureLoaded()
-        if (!enabled()) { if (flow.value.isNotEmpty() || store.read() != null) clear(); return@synchronized }
-        val trimmed = flow.value.take(effectiveLimit())
-        if (trimmed.size != flow.value.size) update(trimmed)
+        update(flow.value.take(effectiveLimit()))
     }
 
     private fun effectiveLimit() = limit().coerceIn(MIN_LIMIT, MAX_LIMIT)
 
+    private fun onDisk() = enabled() && persist()
+
     private fun update(list: List<RecentSegment>) {
         flow.value = list
+        if (!onDisk()) {
+            runPersist(Runnable { store.clear() })
+            return
+        }
         val bytes = encode(list)
         runPersist(Runnable {
             try { store.write(box.seal(bytes)) } catch (_: Exception) { /* encryption unavailable: keep memory only */ }
@@ -117,7 +127,7 @@ class RecentSegments(
     private fun ensureLoaded() = synchronized(lock) {
         if (loaded) return@synchronized
         loaded = true
-        flow.value = if (!enabled()) emptyList() else try {
+        flow.value = if (!onDisk()) emptyList() else try {
             store.read()?.let { decode(box.open(it)).take(effectiveLimit()) } ?: emptyList()
         } catch (_: Exception) { emptyList() }
     }
@@ -143,6 +153,13 @@ class RecentSegments(
 
         private val writer by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "viska-recent").apply { isDaemon = true } } }
 
+        private fun file(context: Context) = File(context.noBackupFilesDir, "recent_segments.bin")
+
+        /** Deletes a saved list the settings do not allow, also in processes that never build the list. */
+        fun deleteUnwantedFile(context: Context, prefs: ViskaPrefs) {
+            if (!prefs.recentSegmentsEnabled || !prefs.recentSegmentsPersist) FileBlobStore(file(context)).clear()
+        }
+
         /**
          * The Android instance: AES-GCM with a Keystore key of its own ("viska_recent_segments"), a file in
          * noBackupFilesDir, settings from [prefs]. Keep the returned object (it holds the preference listener).
@@ -150,11 +167,12 @@ class RecentSegments(
         fun create(context: Context, prefs: ViskaPrefs): RecentSegments {
             val app = context.applicationContext
             val instance = RecentSegments(
-                store = FileBlobStore(File(app.noBackupFilesDir, "recent_segments.bin")),
+                store = FileBlobStore(file(app)),
                 box = KeystoreAesGcm("viska_recent_segments"),
                 enabled = { prefs.recentSegmentsEnabled },
                 limit = { prefs.recentSegmentsLimit },
                 runPersist = { writer.execute(it) },
+                persist = { prefs.recentSegmentsPersist },
             )
             instance.listener = prefs.observeRecentSegmentsSettings { instance.applySettings() }
             return instance

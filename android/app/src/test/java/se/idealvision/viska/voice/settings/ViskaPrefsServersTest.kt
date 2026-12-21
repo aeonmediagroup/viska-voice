@@ -196,8 +196,9 @@ class ViskaPrefsServersTest {
     @Test fun recentSegmentSettingsHaveDefaultsAndTheLimitIsClamped() {
         val (_, store) = stored()
         val prefs = ViskaPrefs(store)
-        // Nothing is stored on the phone unless the user turns it on.
-        assertFalse(prefs.recentSegmentsEnabled)
+        // Listed by default, but nothing is stored on the phone unless the user turns it on.
+        assertTrue(prefs.recentSegmentsEnabled)
+        assertFalse(prefs.recentSegmentsPersist)
         assertEquals(5, prefs.recentSegmentsLimit)
         prefs.recentSegmentsLimit = 0
         assertEquals(1, prefs.recentSegmentsLimit)
@@ -205,8 +206,8 @@ class ViskaPrefsServersTest {
         assertEquals(50, prefs.recentSegmentsLimit)
         prefs.recentSegmentsLimit = 12
         assertEquals(12, prefs.recentSegmentsLimit)
-        prefs.recentSegmentsEnabled = true
-        assertTrue(prefs.recentSegmentsEnabled)
+        prefs.recentSegmentsPersist = true
+        assertTrue(prefs.recentSegmentsPersist)
         prefs.recentSegmentsEnabled = false
         assertFalse(prefs.recentSegmentsEnabled)
     }

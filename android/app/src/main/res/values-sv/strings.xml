@@ -197,6 +197,7 @@
     <string name="transcribe_on_device">Transkribera på telefonen</string>
     <string name="transcribing_on_device">Transkriberar på telefonen …</string>
     <string name="device_fallback_used">Servern svarade inte; transkriberat på telefonen.</string>
+    <string name="device_fallback_token">Servern godtog inte token; transkriberat på telefonen.</string>
     <string name="cloud_proofread_failed">Korrekturen misslyckades; texten är inte korrekturläst.</string>
     <string name="cloud_proofread_key_rejected">Ollama Cloud godkände inte API-nyckeln.</string>
     <string name="on_this_phone">På telefonen</string>
@@ -266,7 +267,9 @@
     <string name="notices_joined">%1$s %2$s</string>
     <string name="recent_segments_heading">Senaste segment</string>
     <string name="recent_segments_enabled">Spara senaste segment</string>
-    <string name="recent_segments_desc">De senaste dikteringarna sparas krypterade på den här telefonen, så att du kan infoga eller kopiera dem igen. De skickas aldrig någonstans.</string>
+    <string name="recent_segments_desc">De senaste dikteringarna listas så att du kan infoga eller kopiera dem igen. De skickas aldrig någonstans; behåller du dem efter omstart sparas de krypterade på den här telefonen.</string>
+    <string name="recent_segments_persist">Behåll efter omstart</string>
+    <string name="recent_segments_persist_desc">Av: senaste segment finns bara i minnet och försvinner när Viska Voice stängs.</string>
     <string name="recent_segments_limit">Antal att spara: %1$d</string>
     <string name="recent_segments_empty">Inga segment än.</string>
     <string name="recent_segments_clear">Rensa alla</string>

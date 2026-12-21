@@ -197,6 +197,7 @@
     <string name="transcribe_on_device">Transcribe on this phone</string>
     <string name="transcribing_on_device">Transcribing on this phone…</string>
     <string name="device_fallback_used">The server did not answer; transcribed on this phone.</string>
+    <string name="device_fallback_token">The server did not accept the token; transcribed on this phone.</string>
     <string name="cloud_proofread_failed">Proofreading failed; the text is not proofread.</string>
     <string name="cloud_proofread_key_rejected">Ollama Cloud rejected the API key.</string>
     <string name="on_this_phone">On this phone</string>
@@ -266,7 +267,9 @@
     <string name="notices_joined">%1$s %2$s</string>
     <string name="recent_segments_heading">Recent segments</string>
     <string name="recent_segments_enabled">Keep recent segments</string>
-    <string name="recent_segments_desc">The latest dictations are kept encrypted on this phone, so you can insert or copy them again. They are never sent anywhere.</string>
+    <string name="recent_segments_desc">The latest dictations are listed so you can insert or copy them again. They are never sent anywhere; if you keep them after a restart, they are stored encrypted on this phone.</string>
+    <string name="recent_segments_persist">Keep after restart</string>
+    <string name="recent_segments_persist_desc">Off: recent segments are kept in memory only and disappear when Viska Voice stops.</string>
     <string name="recent_segments_limit">Number to keep: %1$d</string>
     <string name="recent_segments_empty">No segments yet.</string>
     <string name="recent_segments_clear">Clear all</string>

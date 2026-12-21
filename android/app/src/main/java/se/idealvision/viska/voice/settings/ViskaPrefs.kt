@@ -216,10 +216,15 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         get() = sp.getBoolean(K_FALLBACK, true)
         set(v) = sp.edit().putBoolean(K_FALLBACK, v).apply()
 
-    /** Keep the latest dictations, encrypted, on this phone (default off, opt-in). Turning it off clears them. */
+    /** List the latest dictations (default on, in memory only). Turning it off clears them. */
     var recentSegmentsEnabled: Boolean
-        get() = sp.getBoolean(K_RECENT_ON, false)
+        get() = sp.getBoolean(K_RECENT_ON, true)
         set(v) = sp.edit().putBoolean(K_RECENT_ON, v).apply()
+
+    /** Also keep the list, encrypted, on this phone so it survives a restart (default off, opt-in). */
+    var recentSegmentsPersist: Boolean
+        get() = sp.getBoolean(K_RECENT_PERSIST, false)
+        set(v) = sp.edit().putBoolean(K_RECENT_PERSIST, v).apply()
 
     /** How many recent segments to keep, 1..50 (default 5). */
     var recentSegmentsLimit: Int
@@ -232,7 +237,7 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
      */
     fun observeRecentSegmentsSettings(onChange: () -> Unit): Any {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == K_RECENT_ON || key == K_RECENT_LIMIT) onChange()
+            if (key == K_RECENT_ON || key == K_RECENT_PERSIST || key == K_RECENT_LIMIT) onChange()
         }
         sp.registerOnSharedPreferenceChangeListener(listener)
         return listener
@@ -286,6 +291,7 @@ class ViskaPrefs(private val sp: SharedPreferences, private val secrets: SecretS
         private const val K_DIAG = "diagnostics"
         private const val K_FALLBACK = "server_fallback"
         private const val K_RECENT_ON = "recent_segments_enabled"
+        private const val K_RECENT_PERSIST = "recent_segments_persist"
         private const val K_RECENT_LIMIT = "recent_segments_limit"
         const val DEFAULT_RECENT_LIMIT = 5
         const val MIN_RECENT_LIMIT = 1

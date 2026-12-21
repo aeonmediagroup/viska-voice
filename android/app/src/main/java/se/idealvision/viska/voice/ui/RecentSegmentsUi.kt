@@ -85,12 +85,13 @@ fun RecentSegmentRow(
     }
 }
 
-/** Settings section: keep or not, how many, and the list itself with copy and remove. */
+/** Settings section: keep or not (and across restarts), how many, and the list itself with copy and remove. */
 @Composable
 fun RecentSegmentsSettings(prefs: ViskaPrefs, segments: RecentSegments) {
     val ctx = LocalContext.current
     val items by segments.segments.collectAsState()
     var enabled by remember { mutableStateOf(prefs.recentSegmentsEnabled) }
+    var persist by remember { mutableStateOf(prefs.recentSegmentsPersist) }
     var limit by remember { mutableFloatStateOf(prefs.recentSegmentsLimit.toFloat()) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.recent_segments_heading), style = MaterialTheme.typography.titleMedium)
@@ -102,6 +103,15 @@ fun RecentSegmentsSettings(prefs: ViskaPrefs, segments: RecentSegments) {
             })
         }
         if (enabled) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.recent_segments_persist), Modifier.weight(1f))
+                    Switch(checked = persist, onCheckedChange = {
+                        persist = it; prefs.recentSegmentsPersist = it; segments.applySettings()
+                    })
+                }
+                Text(stringResource(R.string.recent_segments_persist_desc), style = MaterialTheme.typography.bodySmall)
+            }
             Text(stringResource(R.string.recent_segments_limit, limit.toInt()))
             Slider(
                 value = limit,

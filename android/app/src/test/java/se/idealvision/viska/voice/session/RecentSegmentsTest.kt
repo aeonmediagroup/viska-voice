@@ -32,9 +32,10 @@ class RecentSegmentsTest {
     private val store = MemoryStore()
     private val box = FakeBox()
     private var enabled = true
+    private var persist = true
     private var limit = 5
     private var now = 1000L
-    private fun make() = RecentSegments(store, box, { enabled }, { limit }, { now++ })
+    private fun make() = RecentSegments(store, box, { enabled }, { limit }, { now++ }, persist = { persist })
 
     @Test fun newestFirstWithSourceAndTime() {
         val r = make()
@@ -142,7 +143,7 @@ class RecentSegmentsTest {
 
     @Test fun persistTasksCanRunOutsideTheCallerThread() {
         val tasks = ArrayList<Runnable>()
-        val r = RecentSegments(store, box, { true }, { 5 }, { 1L }, { tasks.add(it) })
+        val r = RecentSegments(store, box, { true }, { 5 }, { 1L }, { tasks.add(it) }, { true })
         r.record("a", "A")
         assertNull(store.bytes)
         tasks.forEach { it.run() }
@@ -156,5 +157,34 @@ class RecentSegmentsTest {
         enabled = false
         make()
         assertNull(store.bytes)
+    }
+
+    @Test fun withoutKeepAfterRestartTheListLivesInMemoryOnly() {
+        persist = false
+        val r = make()
+        r.record("ett", "A"); r.record("två", "A"); r.remove(0); r.applySettings()
+        assertEquals(listOf("ett"), r.items().map { it.text })
+        assertNull(store.bytes)
+        assertTrue(make().items().isEmpty())
+    }
+
+    @Test fun fileFromAnEarlierVersionIsDeletedUnlessKeptAfterRestart() {
+        make().record("gammal", "A")
+        persist = false
+        assertTrue(make().items().isEmpty())
+        assertNull(store.bytes)
+    }
+
+    @Test fun keepAfterRestartWritesAndDeletesTheFileAtOnce() {
+        persist = false
+        val r = make()
+        r.record("a", "A")
+        persist = true
+        r.applySettings()
+        assertEquals(listOf("a"), make().items().map { it.text })
+        persist = false
+        r.applySettings()
+        assertNull(store.bytes)
+        assertEquals(listOf("a"), r.items().map { it.text })
     }
 }
